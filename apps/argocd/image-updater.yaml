@@ -70,14 +70,14 @@ spec:
               name: instanceRuntime.image.repository
               tag: instanceRuntime.image.tag
 
-    # デモ用（demo.ubichill.com）。見てもらっている最中に壊れないよう本番と同じリリース版（:vX.Y.Z）を追う
+    # デモ用（demo.ubichill.com）も dev と同じく main の最新（:main-<sha>）を追う
     - namePattern: ubichill-demo
       images:
         - alias: backend
           imageName: ghcr.io/ubichill/ubichill-backend
           commonUpdateSettings:
             updateStrategy: newest-build
-            allowTags: regexp:^v[0-9]
+            allowTags: regexp:^main-
           manifestTargets:
             helm:
               name: backend.image.repository
@@ -86,7 +86,7 @@ spec:
           imageName: ghcr.io/ubichill/ubichill-frontend
           commonUpdateSettings:
             updateStrategy: newest-build
-            allowTags: regexp:^v[0-9]
+            allowTags: regexp:^main-
           manifestTargets:
             helm:
               name: frontend.image.repository
@@ -95,7 +95,7 @@ spec:
           imageName: ghcr.io/ubichill/ubichill-instance
           commonUpdateSettings:
             updateStrategy: newest-build
-            allowTags: regexp:^v[0-9]
+            allowTags: regexp:^main-
           manifestTargets:
             helm:
               name: instanceRuntime.image.repository

@@ -4,7 +4,7 @@
 
 - Application: `argocd-apps/ubichill-demo.yaml`（Secret は `argocd-apps/ubichill-demo-secrets.yaml`）
 - 構成: `values-dev.yaml`（メール確認なし）＋ DB の永続化。Go は 1 Pod（Redis の Directory・KEDA なし）
-- イメージ: 本番と同じリリース版（`vX.Y.Z`。`apps/argocd/image-updater.yaml`）
+- イメージ: dev と同じく `main` でビルドされた最新の `main-<sha>` タグを自動で取り込む（`apps/argocd/image-updater.yaml`）
 - 連合: `WORLDS_FEDERATION_PEERS=https://ubichill.com`（本番の公式ワールドが一覧に出る）
 
 ## アカウント
