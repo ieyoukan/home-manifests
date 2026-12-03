@@ -14,7 +14,7 @@ spec:
       valuesObject:
         image:
           repository: ghcr.io/ieyoukan/video-player-backend
-          tag: sha-599c293
+          tag: "0.1.8"
           pullPolicy: IfNotPresent
         # mod 3.1.0 とワールド lock の公開後、匿名利用トークンを必須にする。
         env:
@@ -23,6 +23,8 @@ spec:
         # Serviceから外さないよう、本番ではoptional providerを無効化する。
         potProvider:
           enabled: false
+          # mweb 固定では音声のみの形式を取得できないため、yt-dlp の既定を使う。
+          playerClient: ""
         ingress:
           enabled: true
           className: cloudflare
