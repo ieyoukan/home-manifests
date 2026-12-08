@@ -199,12 +199,12 @@ spec:
             helm:
               name: api.image.repository
               tag: api.image.tag
-        - alias: worker
-          imageName: ghcr.io/ieyoukan/3d-scanner-worker
+        - alias: worker-cuda
+          imageName: ghcr.io/ieyoukan/3d-scanner-worker-cuda
           commonUpdateSettings:
             updateStrategy: newest-build
             allowTags: regexp:^sha-[0-9a-f]+$
           manifestTargets:
             helm:
-              name: worker.image.repository
-              tag: worker.image.tag
+              name: gpu.image.repository
+              tag: gpu.image.tag
