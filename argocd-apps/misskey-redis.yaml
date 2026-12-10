@@ -22,9 +22,12 @@ spec:
           repository: bitnami/redis
           tag: latest
           pullPolicy: IfNotPresent
+        # Misskey はホームTL等（Fanout Timeline）やジョブキューを Redis に置くため、
+        # 永続化しないとノード再起動のたびにTLが空になる。AOF + RDB で /data(PVC) に保存する。
         commonConfiguration: |-
-          appendonly no
-          save ""
+          appendonly yes
+          appendfsync everysec
+          save 3600 1 300 100 60 10000
         auth:
           enabled: true
           existingSecret: misskey-secrets
