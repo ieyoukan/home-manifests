@@ -24,6 +24,15 @@ spec:
 
           mode: standalone
 
+          # MinIO 公式イメージ（quay.io / Docker Hub）は配布終了で Pull できないため、
+          # コミュニティ fork（Pigsty 保守）のイメージを使う。データ形式は互換。
+          image:
+            repository: docker.io/pgsty/minio
+            tag: RELEASE.2026-08-04T00-00-00Z
+          mcImage:
+            repository: docker.io/pgsty/mc
+            tag: RELEASE.2026-12-07T07-00-00Z
+
           persistence:
             enabled: true
             storageClass: proxmox-data
