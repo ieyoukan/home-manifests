@@ -15,7 +15,7 @@ set -e
 #   ./create-sealed-secret.sh --name proxmox-csi-config --namespace kube-system \
 #     --from-file config.yaml=proxmox-csi-config.yaml
 #   ./create-sealed-secret.sh --name volsync-rclone-config \
-#     --namespaces misskey,vrc-queue-monitor,n8n \
+#     --namespaces misskey,vrc-queue-monitor \
 #     --from-file rclone.conf=volsync-minio.env \
 #     --output-dir apps/volsync-backup
 
