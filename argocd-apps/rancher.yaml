@@ -19,13 +19,14 @@ spec:
       releaseName: rancher
       # bootstrapPassword は書かない（最初のログインで使い終わっている。公開リポジトリに置かない）。
       # 書かなければ chart は bootstrap-secret を描かない（既存のものはそのまま）。
+      # 公開は cloudflare-tunnel-ingress-controller（ほかのアプリと同じ）。TLS は Cloudflare で終わるので
+      # tls: external（Rancher は証明書を持たない。cert-manager の Issuer・Certificate も作らない）。
       valuesObject:
         hostname: rancher.youkan.uk
         replicas: 1
+        tls: external
         ingress:
-          ingressClassName: traefik
-          tls:
-            source: letsEncrypt
+          ingressClassName: cloudflare
   destination:
     server: https://kubernetes.default.svc
     namespace: cattle-system
