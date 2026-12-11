@@ -1,0 +1,37 @@
+# Rancher（cattle-system）。2026-01 に helm で手で入れたもの（release 名 rancher）を、値を変えずに引き継いだ。
+# chart の kubeVersion が k3s の minor を制限するので、k3s（home-infra-mamela の prod/k3s）を上げる前に
+# ここで Rancher を上げる（minor は 1 つずつ: 2.13 → 2.14 → 2.15 → 2.16）。
+# Argo CD の Helm source は、クラスタの Kubernetes の版で chart を描くので、Rancher が対応しない版に
+# k3s が上がると、この Application は描けずに止まる（気づける）。
+# finalizer は付けない: この Application を消しても Rancher は消えない（消すなら手順を決めてから）。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rancher
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://releases.rancher.com/server-charts/latest
+    chart: rancher
+    targetRevision: 2.13.1
+    helm:
+      releaseName: rancher
+      # bootstrapPassword は書かない（最初のログインで使い終わっている。公開リポジトリに置かない）。
+      # 書かなければ chart は bootstrap-secret を描かない（既存のものはそのまま）。
+      valuesObject:
+        hostname: rancher.youkan.uk
+        replicas: 1
+        ingress:
+          ingressClassName: traefik
+          tls:
+            source: letsEncrypt
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cattle-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
