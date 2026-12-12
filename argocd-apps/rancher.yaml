@@ -24,6 +24,10 @@ spec:
       valuesObject:
         hostname: rancher.youkan.uk
         replicas: 1
+        # 2 コアの server で初回の起動（CRD の適用、移行）が chart の既定の 2 分（10 秒 × 12）を超え、
+        # 起動中に kill され続けた（2.15.3 への更新）。6 分まで待つ。
+        startupProbe:
+          failureThreshold: 36
         tls: external
         ingress:
           ingressClassName: cloudflare
