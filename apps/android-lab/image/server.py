@@ -1,0 +1,523 @@
+"""Single-device queue, browser leases, and APK deployment behind Cloudflare Access."""
+
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+import uuid
+import zipfile
+
+from PIL import Image, UnidentifiedImageError
+import jwt
+
+
+DATA = Path(os.getenv('LAB_DATA', '/var/lib/android-lab'))
+CHUNK_SIZE = 8 * 1024 * 1024
+MAX_SIZE = 512 * 1024 * 1024
+HEX = re.compile(r'[0-9a-f]{64}')
+
+
+class Problem(Exception):
+    def __init__(self, status, message):
+        self.status = status
+        self.message = message
+
+
+def run(arguments, timeout=60):
+    result = subprocess.run(arguments, capture_output=True, text=True, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError((result.stdout + result.stderr)[-4000:])
+    return result.stdout
+
+
+def adb(*arguments, timeout=60):
+    return run(['adb', '-s', 'emulator-5554', *arguments], timeout)
+
+
+def supervisor(action, program):
+    arguments = ['supervisorctl', '-c', '/tmp/android-lab-supervisord.conf', action, program]
+    result = subprocess.run(arguments, capture_output=True, text=True, timeout=60)
+    if result.returncode and not (action == 'status' and result.returncode == 3):
+        raise RuntimeError((result.stdout + result.stderr)[-4000:])
+    return result.stdout
+
+
+class Device:
+    def inspect(self, apk):
+        tools = sorted(Path(os.environ['ANDROID_HOME']).glob('build-tools/*/aapt2'))
+        if not tools:
+            raise RuntimeError('Android SDK aapt2 is missing')
+        badging = run([str(tools[-1]), 'dump', 'badging', str(apk)])
+        package = re.search(r"^package: name='([^']+)'", badging, re.M)
+        activity = re.search(r"^launchable-activity: name='([^']+)'", badging, re.M)
+        if not package or not activity:
+            raise RuntimeError('APK must contain a package and a launcher activity')
+        return package[1], activity[1]
+
+    def reset(self):
+        status = supervisor('status', 'device')
+        if 'RUNNING' in status or 'STARTING' in status:
+            supervisor('stop', 'device')
+        # The emulator wipes Android's user data at startup. An AVD's optional
+        # SD card is independent, so remove its image before starting.
+        (Path(os.environ['WORK_PATH']) / 'emulator' / 'sdcard.img').unlink(missing_ok=True)
+        supervisor('start', 'device')
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            try:
+                if adb('shell', 'getprop', 'sys.boot_completed', timeout=10).strip() == '1':
+                    adb('shell', 'cmd', 'package', 'list', 'packages', 'android', timeout=10)
+                    return
+            except (RuntimeError, subprocess.TimeoutExpired):
+                pass
+            time.sleep(2)
+        raise RuntimeError('Android boot timed out. Check the device stdout log.')
+
+    def install(self, apk, package, activity):
+        # The artifact is stored by digest, and ADB requires an .apk filename.
+        with tempfile.TemporaryDirectory() as directory:
+            install_path = Path(directory) / 'app.apk'
+            install_path.symlink_to(apk.resolve())
+            adb('install', str(install_path), timeout=180)
+        output = adb('shell', 'am', 'start', '-W', '-n', shlex.quote(f'{package}/{activity}'))
+        if re.search(r'Error|Exception|Status:\s*(?!ok)\S+', output):
+            raise RuntimeError(output[-4000:])
+
+    def disconnect(self):
+        supervisor('restart', 'vnc_server')
+
+
+class Lab:
+    def __init__(self, root, device):
+        self.root = root
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'uploads').mkdir(exist_ok=True)
+        (root / 'artifacts').mkdir(exist_ok=True)
+        self.device = device
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(root / 'jobs.sqlite3', check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('''CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY, request_key TEXT UNIQUE, payload TEXT NOT NULL,
+            owner TEXT, status TEXT NOT NULL, created REAL NOT NULL,
+            finished REAL, error TEXT, result TEXT)''')
+        self.db.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)')
+        self.db.execute("UPDATE jobs SET status='failed', error='Process restarted during deployment', finished=? WHERE status='running'", (time.time(),))
+        self.db.commit()
+        self.phase = 'starting'
+        self.error = None
+        self.owner = None
+        self.lease_until = 0
+        self.disconnect_pending = True
+
+    def setting(self, key):
+        row = self.db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def set_setting(self, key, value):
+        self.db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (key, json.dumps(value)))
+        self.db.commit()
+
+    def snapshot(self):
+        with self.lock:
+            jobs = [dict(row) for row in self.db.execute(
+                'SELECT id, status, created, finished, error, result FROM jobs ORDER BY created DESC LIMIT 20')]
+            for job in jobs:
+                job['result'] = json.loads(job['result']) if job['result'] else None
+            return {'phase': self.phase, 'error': self.error, 'current': self.setting('current'),
+                    'lease': {'owner': self.owner, 'until': self.lease_until}, 'jobs': jobs}
+
+    def reserve(self, owner):
+        with self.lock:
+            if self.owner == owner and self.lease_until > time.time():
+                self.lease_until = time.time() + 15 * 60
+                return
+            pending = self.db.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'running')").fetchone()[0]
+            if self.owner or self.disconnect_pending or pending or self.phase not in ('ready', 'error'):
+                raise Problem(409, 'Device is busy. Wait until deployments and reservations finish.')
+            self.owner = owner
+            self.lease_until = time.time() + 15 * 60
+
+    def require_owner(self, owner):
+        if not owner or self.owner != owner or self.lease_until <= time.time():
+            raise Problem(403, 'Reserve the device first')
+
+    def release(self, owner):
+        with self.lock:
+            self.require_owner(owner)
+            self.lease_until = 0
+            self.disconnect_pending = True
+
+    def assemble(self, upload, kind):
+        if not isinstance(upload, dict):
+            raise Problem(400, 'Upload metadata is required')
+        digest, size, parts = upload.get('sha256', ''), upload.get('size'), upload.get('parts')
+        maximum = CHUNK_SIZE if kind == 'camera' else MAX_SIZE
+        if not isinstance(digest, str) or not HEX.fullmatch(digest):
+            raise Problem(400, 'Invalid upload digest')
+        if type(size) is not int or not 0 < size <= maximum:
+            raise Problem(400, 'Invalid upload size')
+        if type(parts) is not int or parts != (size + CHUNK_SIZE - 1) // CHUNK_SIZE:
+            raise Problem(400, 'Invalid chunk count')
+        artifact = self.root / 'artifacts' / digest
+        if artifact.exists() and artifact.stat().st_size == size:
+            return str(artifact)
+        directory = self.root / 'uploads' / digest
+        temporary = self.root / 'artifacts' / f'{digest}.{uuid.uuid4().hex}.tmp'
+        checksum = hashlib.sha256()
+        try:
+            with temporary.open('wb') as output:
+                for index in range(parts):
+                    source = directory / str(index)
+                    expected = min(CHUNK_SIZE, size - index * CHUNK_SIZE)
+                    if not source.exists() or source.stat().st_size != expected:
+                        raise Problem(400, f'Missing or incomplete upload chunk {index}')
+                    content = source.read_bytes()
+                    checksum.update(content)
+                    output.write(content)
+            if checksum.hexdigest() != digest:
+                raise Problem(400, 'Upload checksum mismatch')
+            if kind == 'apk':
+                try:
+                    with zipfile.ZipFile(temporary) as archive:
+                        if 'AndroidManifest.xml' not in archive.namelist():
+                            raise Problem(400, 'Upload a single installable APK')
+                except zipfile.BadZipFile:
+                    raise Problem(400, 'Invalid APK')
+            else:
+                try:
+                    with Image.open(temporary) as image:
+                        if image.format not in ('PNG', 'JPEG') or image.width * image.height > 16_777_216:
+                            raise Problem(400, 'Use a PNG or JPEG camera image of up to 16 megapixels')
+                        image.load()
+                except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+                    raise Problem(400, 'Invalid camera image')
+            temporary.replace(artifact)
+            shutil.rmtree(directory, ignore_errors=True)
+            return str(artifact)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def enqueue(self, payload, request_key, owner=None):
+        if not isinstance(payload, dict) or payload.get('kind') not in ('deploy', 'reset', 'camera'):
+            raise Problem(400, 'Invalid job kind')
+        if not request_key or len(request_key) > 200:
+            raise Problem(400, 'An Idempotency-Key of up to 200 characters is required')
+        encoded = json.dumps(payload, sort_keys=True)
+        # Serialize finalization and admission with leases and the worker.
+        with self.lock:
+            old = self.db.execute('SELECT * FROM jobs WHERE request_key=?', (request_key,)).fetchone()
+            if old:
+                if old['payload'] != encoded or old['owner'] != owner:
+                    raise Problem(409, 'Idempotency-Key was used for a different request')
+                return old['id']
+            if owner:
+                self.require_owner(owner)
+            count = self.db.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('queued', 'running')").fetchone()[0]
+            if count >= 10:
+                raise Problem(429, 'Deployment queue is full')
+            kind = payload['kind']
+            if kind == 'deploy':
+                if not re.fullmatch(r'[0-9a-f]{40,64}', str(payload.get('commit', ''))):
+                    raise Problem(400, 'A full commit SHA is required')
+                for field in ('repository', 'run_url'):
+                    if not isinstance(payload.get(field), str) or len(payload[field]) > 500:
+                        raise Problem(400, f'Invalid {field}')
+                self.assemble(payload.get('apk'), 'apk')
+            if 'camera' in payload:
+                self.assemble(payload['camera'], 'camera')
+            if kind == 'camera' and 'camera' not in payload:
+                raise Problem(400, 'Camera image is required')
+            job_id = uuid.uuid4().hex
+            self.db.execute('INSERT INTO jobs (id, request_key, payload, owner, status, created) VALUES (?, ?, ?, ?, ?, ?)',
+                            (job_id, request_key, encoded, owner, 'queued', time.time()))
+            self.db.commit()
+            return job_id
+
+    def perform(self, payload):
+        with self.lock:
+            current = self.setting('current') or self.setting('last_success')
+        if payload['kind'] == 'deploy':
+            current = {key: payload[key] for key in ('apk', 'commit', 'repository', 'run_url')}
+        package = activity = None
+        if current:
+            apk = self.root / 'artifacts' / current['apk']['sha256']
+            package, activity = self.device.inspect(apk)
+        if 'camera' in payload:
+            image = self.root / 'artifacts' / payload['camera']['sha256']
+            temporary = self.root / 'camera.tmp'
+            temporary.write_text(json.dumps({'path': str(image)}))
+            temporary.replace(self.root / 'camera.json')
+        elif payload['kind'] == 'deploy':
+            (self.root / 'camera.json').unlink(missing_ok=True)
+        with self.lock:
+            self.set_setting('current', None)
+        self.device.reset()
+        if current:
+            self.device.install(apk, package, activity)
+            current['package'] = package
+        with self.lock:
+            self.set_setting('current', current)
+            self.set_setting('last_success', current)
+        return current
+
+    def cleanup(self):
+        # Retain ten completed jobs, the active APK, camera, and every queued job.
+        self.db.execute("DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE status IN ('succeeded', 'failed') ORDER BY created DESC LIMIT -1 OFFSET 10)")
+        self.db.commit()
+        keep = set()
+        payloads = [json.loads(row[0]) for row in self.db.execute('SELECT payload FROM jobs')]
+        for key in ('current', 'last_success'):
+            current = self.setting(key)
+            if current:
+                payloads.append(current)
+        camera_file = self.root / 'camera.json'
+        if camera_file.exists():
+            keep.add(Path(json.loads(camera_file.read_text())['path']).name)
+        for payload in payloads:
+            for field in ('apk', 'camera'):
+                if field in payload:
+                    keep.add(payload[field]['sha256'])
+        for artifact in (self.root / 'artifacts').iterdir():
+            if artifact.name not in keep:
+                artifact.unlink()
+        for directory in (self.root / 'uploads').iterdir():
+            if directory.stat().st_mtime < time.time() - 86400:
+                shutil.rmtree(directory, ignore_errors=True)
+
+    def step(self):
+        with self.lock:
+            if self.owner and self.lease_until <= time.time():
+                self.disconnect_pending = True
+            if self.disconnect_pending:
+                self.phase = 'disconnecting'
+                action = 'disconnect'
+                job = None
+            else:
+                job = self.db.execute("SELECT * FROM jobs WHERE status='queued' AND (? IS NULL OR owner=?) ORDER BY created LIMIT 1",
+                                      (self.owner, self.owner)).fetchone()
+                if not job:
+                    return False
+                action = 'job'
+                self.phase = 'deploying'
+                self.db.execute("UPDATE jobs SET status='running' WHERE id=?", (job['id'],))
+                self.db.commit()
+        try:
+            if action == 'disconnect':
+                self.device.disconnect()
+            else:
+                result = self.perform(json.loads(job['payload']))
+                with self.lock:
+                    self.db.execute("UPDATE jobs SET status='succeeded', finished=?, result=? WHERE id=?",
+                                    (time.time(), json.dumps(result), job['id']))
+                    self.db.commit()
+            with self.lock:
+                if action == 'job':
+                    self.error = None
+                self.phase = 'error' if self.error else 'ready'
+        except Exception as error:
+            print(f'{action} failed: {error}', flush=True)
+            with self.lock:
+                self.phase, self.error = 'error', str(error)[-4000:]
+                if job:
+                    self.db.execute("UPDATE jobs SET status='failed', finished=?, error=? WHERE id=?",
+                                    (time.time(), self.error, job['id']))
+                    self.db.commit()
+            # Keep the reservation until VNC connections have been closed.
+            if action == 'disconnect':
+                time.sleep(2)
+                return True
+        with self.lock:
+            if action == 'disconnect':
+                self.owner, self.lease_until = None, 0
+                self.disconnect_pending = False
+            self.cleanup()
+        return True
+
+    def work(self):
+        try:
+            self.perform({'kind': 'reset'})
+            with self.lock:
+                self.phase = 'ready'
+        except Exception as error:
+            with self.lock:
+                self.phase, self.error = 'error', str(error)[-4000:]
+        while True:
+            self.step()
+            time.sleep(1)
+
+
+class Authentication:
+    def __init__(self):
+        self.token = os.environ['DEPLOY_TOKEN']
+        if len(self.token) < 32:
+            raise RuntimeError('DEPLOY_TOKEN must have at least 32 characters')
+        self.issuer = os.getenv('ACCESS_TEAM_DOMAIN', '').rstrip('/')
+        self.audience = os.getenv('ACCESS_AUD', '')
+        if self.issuer or self.audience:
+            if not re.fullmatch(r'https://[a-z0-9-]+\.cloudflareaccess\.com', self.issuer) or not self.audience:
+                raise RuntimeError('Set both ACCESS_TEAM_DOMAIN and ACCESS_AUD for browser access')
+            self.keys = jwt.PyJWKClient(f'{self.issuer}/cdn-cgi/access/certs', timeout=5)
+
+    def identify(self, headers):
+        authorization = headers.get('Authorization', '')
+        if hmac.compare_digest(authorization, 'Bearer ' + self.token):
+            return 'ci', None
+        assertion = headers.get('Cf-Access-Jwt-Assertion')
+        if not assertion or not self.audience:
+            raise Problem(401, 'Sign in through Cloudflare Access')
+        try:
+            signing_key = self.keys.get_signing_key_from_jwt(assertion)
+            claims = jwt.decode(assertion, signing_key.key, algorithms=['RS256'],
+                                audience=self.audience, issuer=self.issuer,
+                                options={'require': ['exp', 'iss', 'aud']})
+        except jwt.PyJWTError as error:
+            raise Problem(401, 'Invalid Cloudflare Access token') from error
+        email = claims.get('email')
+        if not claims.get('sub') or not isinstance(email, str) or not re.fullmatch(r'[^\s@]+@[^\s@]+', email):
+            raise Problem(401, 'Sign in with a member account')
+        return 'member', email.lower()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(60)
+
+    def log_message(self, format, *arguments):
+        # Paths contain upload digests and job IDs. Headers and bodies stay out of logs.
+        print(f'{self.address_string()} {format % arguments}', flush=True)
+
+    def respond(self, status, value, content_type='application/json'):
+        content = json.dumps(value).encode() if content_type == 'application/json' else value
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(content)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        if status >= 400:
+            self.send_header('Connection', 'close')
+            self.close_connection = True
+        self.end_headers()
+        self.wfile.write(content)
+
+    def body(self, limit):
+        try:
+            size = int(self.headers.get('Content-Length', '-1'))
+        except ValueError:
+            raise Problem(400, 'Invalid Content-Length')
+        if not 0 < size <= limit or self.headers.get('Transfer-Encoding'):
+            raise Problem(413, 'Invalid request size')
+        content = self.rfile.read(size)
+        if len(content) != size:
+            raise Problem(400, 'Incomplete request body')
+        return content
+
+    def handle_request(self):
+        try:
+            self.route()
+        except Problem as error:
+            self.respond(error.status, {'error': error.message})
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.respond(400, {'error': 'Invalid JSON'})
+        except Exception as error:
+            print(f'Request failed: {error}', flush=True)
+            self.respond(500, {'error': 'Request failed. Check the control log.'})
+
+    do_GET = handle_request
+    do_POST = handle_request
+    do_PUT = handle_request
+
+    def route(self):
+        path = urlsplit(self.path).path
+        lab, auth = self.server.lab, self.server.auth
+        if self.command == 'GET' and path == '/healthz':
+            self.respond(200 if self.server.worker.is_alive() else 503, {'status': 'ok' if self.server.worker.is_alive() else 'worker stopped'})
+            return
+        role, owner = auth.identify(self.headers)
+        if self.command == 'GET':
+            if path == '/api/auth':
+                self.respond(200, {})
+            elif path == '/api/auth/vnc':
+                with lab.lock:
+                    lab.require_owner(owner)
+                    if lab.phase != 'ready' or lab.disconnect_pending:
+                        raise Problem(403, 'Device is preparing')
+                self.respond(200, {})
+            elif path == '/':
+                self.respond(200, Path(__file__).with_name('index.html').read_bytes(), 'text/html; charset=utf-8')
+            elif path == '/api/status':
+                self.respond(200, {**lab.snapshot(), 'user': owner})
+            elif re.fullmatch(r'/api/jobs/[a-f0-9]{32}', path):
+                with lab.lock:
+                    job = lab.db.execute('SELECT id, status, error, result FROM jobs WHERE id=?', (path.rsplit('/', 1)[-1],)).fetchone()
+                if not job:
+                    raise Problem(404, 'Job not found')
+                self.respond(200, dict(job))
+            else:
+                raise Problem(404, 'Not found')
+            return
+        if role == 'member' and self.headers.get('Origin') != os.environ['PUBLIC_URL'].rstrip('/'):
+            raise Problem(403, 'Invalid request origin')
+        if self.command == 'PUT':
+            match = re.fullmatch(r'/api/uploads/([a-f0-9]{64})/([0-9]{1,2})', path)
+            if not match or int(match[2]) >= MAX_SIZE // CHUNK_SIZE:
+                raise Problem(400, 'Invalid upload path')
+            if role == 'member':
+                with lab.lock:
+                    lab.require_owner(owner)
+            content = self.body(CHUNK_SIZE)
+            with lab.lock:
+                lab.cleanup()
+                if shutil.disk_usage(lab.root).free < len(content) + 16 * 1024 * 1024:
+                    raise Problem(507, 'Upload storage is full')
+            directory = lab.root / 'uploads' / match[1]
+            directory.mkdir(exist_ok=True)
+            temporary = directory / uuid.uuid4().hex
+            temporary.write_bytes(content)
+            temporary.replace(directory / str(int(match[2])))
+            os.utime(directory, None)
+            self.respond(200, {})
+        elif path in ('/api/lease', '/api/release'):
+            if role != 'member':
+                raise Problem(403, 'A member account is required')
+            # Consume the small JSON body before reusing this HTTP connection.
+            json.loads(self.body(1024))
+            if path == '/api/lease':
+                lab.reserve(owner)
+            else:
+                lab.release(owner)
+            self.respond(200, lab.snapshot())
+        elif path == '/api/jobs':
+            payload = json.loads(self.body(8192))
+            if role == 'ci' and (not isinstance(payload, dict) or payload.get('kind') != 'deploy'):
+                raise Problem(403, 'Deployment token only permits APK deployments')
+            if role == 'member' and (not isinstance(payload, dict) or payload.get('kind') not in ('reset', 'camera')):
+                raise Problem(403, 'Use CI to deploy an APK')
+            job_id = lab.enqueue(payload, self.headers.get('Idempotency-Key'), owner)
+            self.respond(202, {'id': job_id, 'url': f"{os.environ['PUBLIC_URL'].rstrip('/')}/?job={job_id}"})
+        else:
+            raise Problem(404, 'Not found')
+
+
+if __name__ == '__main__':
+    lab = Lab(DATA, Device())
+    server = ThreadingHTTPServer(('127.0.0.1', 8081), Handler)
+    server.lab, server.auth = lab, Authentication()
+    server.worker = threading.Thread(target=lab.work, daemon=True)
+    server.worker.start()
+    server.serve_forever()

@@ -1,0 +1,52 @@
+name: Android Lab image
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/android-lab/image/**
+      - .github/workflows/android-lab-image.yaml
+  pull_request:
+    paths:
+      - apps/android-lab/**
+      - apps/android-lab-public/**
+      - .github/workflows/android-lab-image.yaml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install 'Pillow==13.0.0' 'PyJWT[crypto]==2.10.1'
+      - run: python -m unittest discover -s apps/android-lab/tests -v
+      - run: kubectl kustomize apps/android-lab > /tmp/android-lab.yaml
+      - run: kubectl kustomize apps/android-lab-public > /tmp/android-lab-public.yaml
+  image:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: apps/android-lab/image
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ghcr.io/ieyoukan/home-manifests/android-lab:latest
+            ghcr.io/ieyoukan/home-manifests/android-lab:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

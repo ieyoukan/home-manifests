@@ -27,6 +27,12 @@ spec:
       - ServerSideApply=true
       - ApplyOutOfSyncOnly=true
   ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      name: android-lab
+      namespace: argocd
+      jqPathExpressions:
+        - .spec.source.kustomize.images
     # Image Updater が Application に書き込んだイメージ用パラメータを親の self-heal で戻さない。
     - group: argoproj.io
       kind: Application

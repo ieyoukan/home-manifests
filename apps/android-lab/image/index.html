@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android Lab</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #15181c; color: #edf1f5; }
+  body { max-width: 1200px; margin: auto; padding: 24px; }
+  h1 { font-size: 24px; } button, input { font: inherit; }
+  button { min-height: 44px; padding: 9px 14px; background: #27313d; border: 1px solid #617085; border-radius: 6px; color: inherit; cursor: pointer; }
+  button:hover:enabled { background: #354354; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible, a:focus-visible { outline: 3px solid #8ecaff; outline-offset: 3px; }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  #message { min-height: 24px; color: #ffcc88; }
+  #device { width: 100%; height: 72vh; border: 1px solid #617085; border-radius: 8px; background: #080b0e; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; } td, th { text-align: left; padding: 8px; border-bottom: 1px solid #39424d; overflow-wrap: anywhere; }
+  input { max-width: 100%; min-height: 44px; }
+  @media (max-width: 600px) { body { padding: 16px; } .actions > * { width: 100%; } }
+  .muted { color: #b3c0ce; } [hidden] { display: none !important; }
+</style>
+<h1>Android Lab</h1>
+<p id="status" role="status" aria-live="polite">接続中…</p>
+<p id="build" class="muted"></p>
+<div class="actions">
+  <button id="reserve">15分予約・延長</button>
+  <button id="release" disabled>利用を終了</button>
+  <button id="reset" disabled>端末を初期化して APK を再インストール</button>
+  <label>カメラ画像 <input id="camera" type="file" accept="image/png,image/jpeg" disabled></label>
+</div>
+<p id="message" role="alert"></p>
+<iframe id="device" title="予約した Android 端末" allow="clipboard-read; clipboard-write" hidden></iframe>
+<h2>デプロイ状況</h2>
+<table><thead><tr><th>ジョブ</th><th>状態</th><th>結果</th></tr></thead><tbody id="jobs"></tbody></table>
+<script>
+  const elements = Object.fromEntries(['status', 'build', 'reserve', 'release', 'reset', 'camera', 'message', 'device', 'jobs'].map(id => [id, document.getElementById(id)]));
+  const labels = {starting: '起動中', ready: '操作可能', deploying: '初期化・インストール中', disconnecting: '接続を終了中', error: '要確認'};
+  let requestRunning = false;
+  let actionError = '';
+  async function request(path, options = {}) {
+    const response = await fetch(path, {credentials: 'same-origin', ...options});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    return result;
+  }
+  async function refresh() {
+    const state = await request('/api/status');
+    const owned = state.user && state.lease.owner === state.user && state.lease.until * 1000 > Date.now();
+    const available = state.phase === 'ready';
+    const waiting = state.jobs.some(job => ['queued', 'running'].includes(job.status));
+    elements.status.textContent = `${labels[state.phase] || state.phase} · ${state.lease.owner ? `${state.lease.owner} が ${new Date(state.lease.until * 1000).toLocaleTimeString()} まで予約中` : '予約なし'}`;
+    elements.build.textContent = state.current ? `${state.current.repository} · ${state.current.commit} · ${state.current.package}` : 'APK 未インストール';
+    elements.reserve.disabled = requestRunning || (!owned && (state.lease.owner || waiting || !['ready', 'error'].includes(state.phase)));
+    elements.release.disabled = requestRunning || !owned;
+    elements.reset.disabled = elements.camera.disabled = requestRunning || !owned || !['ready', 'error'].includes(state.phase);
+    const showDevice = owned && available;
+    if (showDevice && elements.device.hidden) elements.device.src = '/vnc/vnc.html?autoconnect=true&resize=scale';
+    if (!showDevice && !elements.device.hidden) elements.device.src = 'about:blank';
+    elements.device.hidden = !showDevice;
+    elements.jobs.replaceChildren(...state.jobs.map(job => {
+      const row = document.createElement('tr');
+      for (const value of [job.id, job.status, job.error || (job.result && job.result.commit) || '']) {
+        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+      }
+      return row;
+    }));
+    if (!requestRunning) elements.message.textContent = actionError || state.error || '';
+  }
+  async function act(operation) {
+    if (requestRunning) return;
+    requestRunning = true;
+    actionError = '';
+    for (const id of ['reserve', 'release', 'reset', 'camera']) elements[id].disabled = true;
+    elements.message.textContent = '処理中…';
+    try { await operation(); elements.message.textContent = ''; }
+    catch (error) { actionError = error.message; elements.message.textContent = actionError; }
+    finally { requestRunning = false; await refresh().catch(() => {}); }
+  }
+  function post(path, value) {
+    return request(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID()}, body: JSON.stringify(value)});
+  }
+  elements.reserve.onclick = () => act(() => post('/api/lease', {}));
+  elements.release.onclick = () => act(() => post('/api/release', {}));
+  elements.reset.onclick = () => act(() => post('/api/jobs', {kind: 'reset'}));
+  elements.camera.onchange = () => act(async () => {
+    const file = elements.camera.files[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024 || file.size === 0) throw new Error('8 MiB 以下の PNG または JPEG を選んでください');
+    const bytes = await file.arrayBuffer();
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+    await request(`/api/uploads/${sha256}/0`, {method: 'PUT', body: bytes});
+    await post('/api/jobs', {kind: 'camera', camera: {sha256, size: bytes.byteLength, parts: 1}});
+    elements.camera.value = '';
+  });
+  refresh().catch(error => { elements.message.textContent = error.message; });
+  setInterval(() => refresh().catch(error => { elements.message.textContent = error.message; }), 3000);
+</script>
+</html>

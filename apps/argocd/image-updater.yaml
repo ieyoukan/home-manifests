@@ -8,6 +8,17 @@ spec:
   writeBackConfig:
     method: argocd
   applicationRefs:
+    - namePattern: android-lab
+      images:
+        - alias: android-lab
+          imageName: ghcr.io/ieyoukan/home-manifests/android-lab
+          commonUpdateSettings:
+            updateStrategy: newest-build
+            allowTags: regexp:^sha-[0-9a-f]{40}$
+          manifestTargets:
+            kustomize:
+              name: ghcr.io/ieyoukan/home-manifests/android-lab
+
     - namePattern: ubichill
       images:
         - alias: backend

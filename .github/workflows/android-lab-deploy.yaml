@@ -1,0 +1,56 @@
+name: Deploy APK to Android Lab
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        type: string
+        required: true
+      apk-path:
+        type: string
+        default: app-debug.apk
+      camera-path:
+        type: string
+        default: ""
+      lab-url:
+        type: string
+        default: https://android.youkan.uk
+    secrets:
+      ANDROID_LAB_DEPLOY_TOKEN:
+        required: true
+      CF_ACCESS_CLIENT_ID:
+        required: true
+      CF_ACCESS_CLIENT_SECRET:
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ieyoukan/home-manifests
+          ref: main
+          sparse-checkout: apps/android-lab/ci
+          path: lab-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: apk
+      - name: Enqueue deployment
+        env:
+          ANDROID_LAB_URL: ${{ inputs.lab-url }}
+          ANDROID_LAB_DEPLOY_TOKEN: ${{ secrets.ANDROID_LAB_DEPLOY_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          APK_PATH: ${{ inputs.apk-path }}
+          CAMERA_PATH: ${{ inputs.camera-path }}
+        shell: bash
+        run: |
+          arguments=("apk/$APK_PATH")
+          if [[ -n "$CAMERA_PATH" ]]; then
+            arguments+=(--camera "apk/$CAMERA_PATH")
+          fi
+          python3 lab-tools/apps/android-lab/ci/deploy.py "${arguments[@]}"

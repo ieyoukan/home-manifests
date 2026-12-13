@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: android-lab
+spec:
+  ingressClassName: cloudflare
+  rules:
+    - host: android.youkan.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: android-lab
+                port:
+                  number: 8080

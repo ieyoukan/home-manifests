@@ -1,0 +1,23 @@
+FROM budtmo/docker-android:emulator_14.0_v3.9.1-p3@sha256:777bdf6b514d9fc143bc21d8c53f87de8418d93d8c89178c8d936460a43d636a
+LABEL org.opencontainers.image.source="https://github.com/ieyoukan/home-manifests"
+
+USER root
+RUN python3 -m pip install --no-cache-dir --target=/opt/android-lab/vendor 'Pillow==13.0.0' 'PyJWT[crypto]==2.10.1'
+COPY . /opt/android-lab/
+# The upstream device launcher removes the first passwd entry on each start.
+# Keep passwd stable across the repeated device resets managed by this image.
+RUN python3 - <<'PY'
+import os
+from pathlib import Path
+
+launcher = Path(os.environ['APP_PATH']) / 'cli/src/device/emulator.py'
+source = launcher.read_text()
+command = "sudo sed -i '1d' /etc/passwd"
+assert command in source
+launcher.write_text(source.replace(command, 'true'))
+PY
+ENV PYTHONPATH=/opt/android-lab/vendor \
+    USER_BEHAVIOR_ANALYTICS=false
+USER 1300:1301
+ENTRYPOINT []
+CMD ["python3", "/opt/android-lab/start.py"]

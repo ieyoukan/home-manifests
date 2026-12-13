@@ -1,0 +1,128 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: android-lab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: android-lab
+  template:
+    metadata:
+      labels:
+        app: android-lab
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        kubernetes.io/hostname: k3s-worker-1
+        kubernetes.io/arch: amd64
+      securityContext:
+        fsGroup: 1301
+      containers:
+        - name: android
+          image: ghcr.io/ieyoukan/home-manifests/android-lab:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            # KVM is a host device. The upstream launcher also adjusts its ownership.
+            privileged: true
+          env:
+            - name: WEB_VNC
+              value: "true"
+            - name: WEB_LOG
+              value: "false"
+            - name: APPIUM
+              value: "false"
+            - name: USER_BEHAVIOR_ANALYTICS
+              value: "false"
+            - name: EMULATOR_DEVICE
+              value: Samsung Galaxy S10
+            - name: EMULATOR_GPU
+              value: software
+            - name: EMULATOR_DATA_PARTITION
+              value: 4096m
+            - name: EMULATOR_ADDITIONAL_ARGS
+              value: -memory 3072 -cores 2
+            - name: PUBLIC_URL
+              value: https://android.youkan.uk
+          envFrom:
+            - secretRef:
+                name: android-lab-secrets
+            - configMapRef:
+                name: android-lab-access
+                optional: true
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              cpu: "2"
+              memory: 6Gi
+          volumeMounts:
+            - name: kvm
+              mountPath: /dev/kvm
+            - name: shared-memory
+              mountPath: /dev/shm
+            - name: data
+              mountPath: /var/lib/android-lab
+          readinessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=3)"
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=3)"
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+        - name: gateway
+          image: nginx:1.28-alpine
+          command: [nginx, -g, "daemon off;"]
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: gateway-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+      volumes:
+        - name: kvm
+          hostPath:
+            path: /dev/kvm
+            type: CharDevice
+        - name: shared-memory
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: android-lab-data
+        - name: gateway-config
+          configMap:
+            name: android-lab-nginx

@@ -1,0 +1,96 @@
+# Android Lab
+
+Docker-Android の Android 14 を常駐させる。チームは `https://android.youkan.uk` で端末を予約してブラウザから操作する。GitHub Actions は APK を送ってジョブを登録すると終了し、端末の初期化・インストール・起動はクラスタ側で実行する。
+
+配置先は KVM を持つ `k3s-worker-1`。Android に CPU 2 コア・メモリ上限 6 GiB、ジョブと APK 用に PVC 20 GiB を割り当てる。AVD はコンテナ内に作るため、ノードのイメージ・AVD 用にもディスク空き容量が必要。
+
+## 初回の公開
+
+1. `k3s-worker-1` のルートディスクは 128 GiB に拡張済み。`/dev/kvm` と CPU の `vmx` を使う。
+2. このリポジトリの `Android Lab image` ワークフローでイメージをビルドし、GHCR の `home-manifests/android-lab` をクラスタが取得できるようにする。非公開パッケージには読み取り用の image pull secret を設定する。
+3. Cloudflare Access で `android.youkan.uk` 用の Self-hosted アプリを作る。メンバー用の Allow ポリシーと、CI 用サービストークンの Service Auth ポリシーを設定する。
+4. チーム URL とアプリの AUD を `android-lab-access` に設定する。Android Lab は Access の署名付き JWT からメールアドレスを取得し、チームと対象アプリを照合する。
+5. `argocd-apps/android-lab.yaml` の `spec.source.path` を `apps/android-lab-public` に更新して同期する。稼働中の Deployment に ConfigMap を後から設定した場合は Pod を再起動する。既存の Sealed Secrets が `android-lab-secrets` を作る。アプリ更新は Argo CD Image Updater が `sha-<commit>` を追う。
+
+```sh
+kubectl -n android-lab create configmap android-lab-access \
+  --from-literal=ACCESS_TEAM_DOMAIN=https://チーム名.cloudflareaccess.com \
+  --from-literal=ACCESS_AUD=アプリのAUD
+```
+
+`apps/android-lab` はクラスタ内の構成。公開用の `apps/android-lab-public` は Cloudflare Tunnel の Ingress を追加する。NetworkPolicy は Tunnel の namespace からポート 8080 への接続を許可する。ADB・VNC のポートは Service に含めない。
+
+`android-lab.env` に CI 用の `DEPLOY_TOKEN` がある。このファイルは Git の無視対象。対応する SealedSecret は `android-lab-secrets.enc.yaml`。
+
+## チームで使う
+
+- 操作画面で「15分予約・延長」を押すと端末が表示される。予約者が操作できる。利用を続けるときは同じボタンで延長する。
+- 予約中の CI ジョブはキューで待つ。終了・期限切れでは既存 VNC 接続を閉じてから CI ジョブを処理する。CI ジョブが残っている間は新しい予約を待たせる。
+- 「端末を初期化して APK を再インストール」で端末を再起動し、Android のユーザーデータと SD カードを初期化して現在の APK を入れ直す。アプリデータ、共有ストレージ、権限設定も初期状態になる。バックエンドの DB はテスト用アカウント・環境を使う。
+- 「カメラ画像」で PNG/JPEG を選ぶと、その画像を背面カメラへ渡して端末を再起動する。APK も再インストールする。画像は 8 MiB・16 メガピクセル以下。
+
+初期カメラ画像は `image/camera.png`。QR コードの内容は `https://android.youkan.uk/camera-test`。画像の差し替えには Emulator の `-camera-back imagefile:<path>` を使う。
+
+デプロイ状況には実行結果とコミット SHA を表示する。完了ジョブは直近 10 件を保持する。処理中に Pod が再起動したジョブは失敗として記録し、待機中のジョブを保持する。最後に正常起動した APK は再起動時に再インストールする。
+
+## アプリの GitHub Actions から使う
+
+Camereon では、`main` を指定した `android-lab` 環境の Secrets に次を設定する。PR の APK ビルドが成功した後、`main` に置いたデプロイ用ワークフローが APK と合成画像を登録する。
+
+| Secret | 値 |
+| --- | --- |
+| `ANDROID_LAB_DEPLOY_TOKEN` | `android-lab.env` の `DEPLOY_TOKEN` |
+| `CF_ACCESS_CLIENT_ID` | Access サービストークンの Client ID |
+| `CF_ACCESS_CLIENT_SECRET` | Access サービストークンの Client Secret |
+
+APK のビルドジョブで `actions/upload-artifact` に単体 APK を保存し、その後に再利用ワークフローを呼ぶ。
+
+```yaml
+jobs:
+  build:
+    # 既存のビルドジョブ。app-debug.apk を android-apk に保存する。
+    # カメラ画像も渡す場合は同じ artifact に sample.png を含める。
+    # ...
+  android-lab:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+    uses: ieyoukan/home-manifests/.github/workflows/android-lab-deploy.yaml@main
+    with:
+      artifact-name: android-apk
+      apk-path: app-debug.apk
+      # camera-path: sample.png
+    secrets:
+      ANDROID_LAB_DEPLOY_TOKEN: ${{ secrets.ANDROID_LAB_DEPLOY_TOKEN }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+```
+
+ワークフローの実行サマリーにジョブ URL を出す。APK は 8 MiB ごとに転送し、受信側で SHA-256 を確認する。同じリクエストを再送してもジョブを重複登録しない。単体 APK は 512 MiB まで。ランチャー Activity がある APK を受け付ける。`camera-path` を省略した CI ジョブではカメラ画像を初期 QR に戻す。
+
+手元からは同じクライアントを使える。
+
+```sh
+export ANDROID_LAB_DEPLOY_TOKEN=...
+export CF_ACCESS_CLIENT_ID=...
+export CF_ACCESS_CLIENT_SECRET=...
+python3 apps/android-lab/ci/deploy.py path/to/app.apk \
+  --commit "$(git rev-parse HEAD)" --repository owner/repo \
+  --request-key manual-test-1 --camera path/to/sample.png
+```
+
+`--wait 600` を指定するとジョブ完了まで最大 600 秒待ち、失敗を終了コードに反映する。既定では登録後に終了する。
+
+## 検証
+
+```sh
+python3 -m pip install Pillow==13.0.0 'PyJWT[crypto]==2.10.1'
+python3 -m unittest discover -s apps/android-lab/tests -v
+kubectl kustomize apps/android-lab
+kubectl kustomize apps/android-lab-public
+docker build --platform linux/amd64 -t android-lab:verify apps/android-lab/image
+```
+
+Docker-Android のバージョンとダイジェストは Dockerfile で固定する。上流の端末起動処理にある `/etc/passwd` の先頭行削除を取り除き、端末の反復初期化でユーザー情報が欠けるのを防ぐ。`USER_BEHAVIOR_ANALYTICS=false` で利用状況の送信を無効にする。
