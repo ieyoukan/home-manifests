@@ -4,3 +4,8 @@ namespace: android-lab
 resources:
   - ../android-lab
   - ingress.yaml
+configMapGenerator:
+  - name: android-lab-access
+    literals:
+      - ACCESS_TEAM_DOMAIN=https://p-nasi.cloudflareaccess.com
+      - ACCESS_AUD=f253caddad18f9ffb307f45f9f3b28000f4461aea911066d4e47751532e1b154

@@ -8,7 +8,7 @@ spec:
   source:
     repoURL: https://github.com/ieyoukan/home-manifests.git
     targetRevision: main
-    path: apps/android-lab
+    path: apps/android-lab-public
   destination:
     server: https://kubernetes.default.svc
     namespace: android-lab

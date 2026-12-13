@@ -8,15 +8,9 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 1. `k3s-worker-1` のルートディスクは 128 GiB に拡張済み。`/dev/kvm` と CPU の `vmx` を使う。
 2. このリポジトリの `Android Lab image` ワークフローでイメージをビルドし、GHCR の `home-manifests/android-lab` をクラスタが取得できるようにする。非公開パッケージには読み取り用の image pull secret を設定する。
-3. Cloudflare Access で `android.youkan.uk` 用の Self-hosted アプリを作る。メンバー用の Allow ポリシーと、CI 用サービストークンの Service Auth ポリシーを設定する。
-4. チーム URL とアプリの AUD を `android-lab-access` に設定する。Android Lab は Access の署名付き JWT からメールアドレスを取得し、チームと対象アプリを照合する。
-5. `argocd-apps/android-lab.yaml` の `spec.source.path` を `apps/android-lab-public` に更新して同期する。稼働中の Deployment に ConfigMap を後から設定した場合は Pod を再起動する。既存の Sealed Secrets が `android-lab-secrets` を作る。アプリ更新は Argo CD Image Updater が `sha-<commit>` を追う。
-
-```sh
-kubectl -n android-lab create configmap android-lab-access \
-  --from-literal=ACCESS_TEAM_DOMAIN=https://チーム名.cloudflareaccess.com \
-  --from-literal=ACCESS_AUD=アプリのAUD
-```
+3. Cloudflare Access の `android.youkan.uk` 用アプリで、開発チームの GitHub 組織を対象とする Allow と、CI 専用サービストークンを対象とする Service Auth を設定する。
+4. アプリを作り直した場合は `apps/android-lab-public/kustomization.yaml` のチーム URL と AUD を更新する。Android Lab は署名付き JWT からメールアドレスを取得し、チームと対象アプリを照合する。
+5. `argocd-apps/android-lab.yaml` を同期する。既存の Sealed Secrets が `android-lab-secrets` を作る。アプリ更新は Argo CD Image Updater が `sha-<commit>` を追う。
 
 `apps/android-lab` はクラスタ内の構成。公開用の `apps/android-lab-public` は Cloudflare Tunnel の Ingress を追加する。NetworkPolicy は Tunnel の namespace からポート 8080 への接続を許可する。ADB・VNC のポートは Service に含めない。
 
