@@ -10,10 +10,11 @@
   button { min-height: 44px; padding: 9px 14px; background: #27313d; border: 1px solid #617085; border-radius: 6px; color: inherit; cursor: pointer; }
   button:hover:enabled { background: #354354; }
   button:disabled { opacity: .4; cursor: default; }
-  button:focus-visible, a:focus-visible { outline: 3px solid #8ecaff; outline-offset: 3px; }
+  button:focus-visible, a:focus-visible, video:focus-visible { outline: 3px solid #8ecaff; outline-offset: 3px; }
   .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
   #message { min-height: 24px; color: #ffcc88; }
-  #device { width: 100%; height: 72vh; border: 1px solid #617085; border-radius: 8px; background: #080b0e; }
+  #screen, #vnc { box-sizing: border-box; width: 100%; height: 72vh; border: 1px solid #617085; border-radius: 8px; background: #080b0e; margin-top: 12px; }
+  #screen { display: block; object-fit: contain; touch-action: none; }
   table { border-collapse: collapse; width: 100%; table-layout: fixed; } td, th { text-align: left; padding: 8px; border-bottom: 1px solid #39424d; overflow-wrap: anywhere; }
   input { max-width: 100%; min-height: 44px; }
   @media (max-width: 600px) { body { padding: 16px; } .actions > * { width: 100%; } }
@@ -29,11 +30,23 @@
   <label>カメラ画像 <input id="camera" type="file" accept="image/png,image/jpeg" disabled></label>
 </div>
 <p id="message" role="alert"></p>
-<iframe id="device" title="予約した Android 端末" allow="clipboard-read; clipboard-write" hidden></iframe>
+<section id="device" aria-label="予約した Android 端末" hidden>
+  <p id="connection-status" role="status"></p>
+  <div class="actions">
+    <button data-android-key="back" disabled>戻る</button>
+    <button data-android-key="home" disabled>ホーム</button>
+    <button id="reconnect" hidden>再接続</button>
+    <button id="transport" hidden>VNC に切り替え</button>
+  </div>
+  <video id="screen" aria-label="Android の操作画面" tabindex="0" autoplay muted playsinline hidden></video>
+  <iframe id="vnc" title="Android の VNC 操作画面" allow="clipboard-read; clipboard-write" hidden></iframe>
+</section>
 <h2>デプロイ状況</h2>
 <table><thead><tr><th>ジョブ</th><th>状態</th><th>結果</th></tr></thead><tbody id="jobs"></tbody></table>
+<script src="/rtc.js"></script>
 <script>
-  const elements = Object.fromEntries(['status', 'build', 'reserve', 'release', 'reset', 'camera', 'message', 'device', 'jobs'].map(id => [id, document.getElementById(id)]));
+  const elements = Object.fromEntries(['status', 'build', 'reserve', 'release', 'reset', 'camera', 'message', 'jobs'].map(id => [id, document.getElementById(id)]));
+  const viewer = new DeviceViewer(post);
   const labels = {starting: '起動中', ready: '操作可能', deploying: '初期化・インストール中', disconnecting: '接続を終了中', error: '要確認'};
   let requestRunning = false;
   let actionError = '';
@@ -53,10 +66,7 @@
     elements.reserve.disabled = requestRunning || (!owned && (state.lease.owner || waiting || !['ready', 'error'].includes(state.phase)));
     elements.release.disabled = requestRunning || !owned;
     elements.reset.disabled = elements.camera.disabled = requestRunning || !owned || !['ready', 'error'].includes(state.phase);
-    const showDevice = owned && available;
-    if (showDevice && elements.device.hidden) elements.device.src = '/vnc/vnc.html?autoconnect=true&resize=scale';
-    if (!showDevice && !elements.device.hidden) elements.device.src = 'about:blank';
-    elements.device.hidden = !showDevice;
+    viewer.update(owned && available ? state.lease.until : 0, state.webrtc);
     elements.jobs.replaceChildren(...state.jobs.map(job => {
       const row = document.createElement('tr');
       for (const value of [job.id, job.status, job.error || (job.result && job.result.commit) || '']) {
@@ -93,7 +103,11 @@
     await post('/api/jobs', {kind: 'camera', camera: {sha256, size: bytes.byteLength, parts: 1}});
     elements.camera.value = '';
   });
-  refresh().catch(error => { elements.message.textContent = error.message; });
-  setInterval(() => refresh().catch(error => { elements.message.textContent = error.message; }), 3000);
+  function showError(error) {
+    viewer.update(0, false);
+    elements.message.textContent = error.message;
+  }
+  refresh().catch(showError);
+  setInterval(() => refresh().catch(showError), 3000);
 </script>
 </html>

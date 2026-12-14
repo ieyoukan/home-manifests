@@ -70,6 +70,38 @@ class HttpTests(QueueFixture):
             self.assertEqual(response.status, 200)
         self.assertEqual(self.lab.owner, 'member@example.com')
 
+    def test_webrtc_requires_the_current_browser_reservation(self):
+        endpoint = '/api/webrtc/offer'
+        offer = json.dumps({'type': 'offer', 'sdp': 'v=0\r\n'}).encode()
+        with self.assertRaises(RuntimeError):
+            self.client.request('POST', endpoint, offer)
+
+        self.http.auth = types.SimpleNamespace(identify=lambda headers: ('member', 'member@example.com'))
+
+        def start(origin):
+            return urllib.request.urlopen(urllib.request.Request(self.url + endpoint, data=offer, headers={'Origin': origin}))
+
+        with (
+            patch.dict(os.environ, {'WEBRTC_PORT': '30960'}),
+            patch.object(server, 'webrtc_request', return_value={'type': 'answer', 'sdp': 'v=0\r\n'}) as bridge,
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                start(self.url)
+            self.assertEqual(error.exception.code, 403)
+            self.lab.reserve('member@example.com')
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                start('https://example.invalid')
+            self.assertEqual(error.exception.code, 403)
+            bridge.assert_not_called()
+            with start(self.url) as response:
+                self.assertEqual(json.load(response)['type'], 'answer')
+            bridge.assert_called_once_with('/offer', {'sdp': 'v=0\r\n', 'expires': self.lab.lease_until})
+            self.lab.release('member@example.com')
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                start(self.url)
+            self.assertEqual(error.exception.code, 403)
+            self.assertEqual(bridge.call_count, 1)
+
 
 if __name__ == '__main__':
     unittest.main()

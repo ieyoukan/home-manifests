@@ -39,6 +39,18 @@ config['program:control'] = {
     'stdout_logfile_maxbytes': '0',
     'redirect_stderr': 'true',
 }
+if os.getenv('WEBRTC_PORT'):
+    config['program:webrtc'] = {
+        'command': '/opt/android-lab/webrtc',
+        'autostart': 'true',
+        'autorestart': 'true',
+        'priority': '8',
+        'stopasgroup': 'true',
+        'killasgroup': 'true',
+        'stdout_logfile': '/dev/fd/1',
+        'stdout_logfile_maxbytes': '0',
+        'redirect_stderr': 'true',
+    }
 Path(os.environ['LOG_PATH']).mkdir(parents=True, exist_ok=True)
 with open('/tmp/android-lab-supervisord.conf', 'w') as output:
     config.write(output)

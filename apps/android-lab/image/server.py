@@ -17,6 +17,8 @@ import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from urllib.error import URLError
 import uuid
 import zipfile
 
@@ -55,6 +57,22 @@ def supervisor(action, program):
     return result.stdout
 
 
+def webrtc_request(path, payload):
+    request = Request('http://127.0.0.1:8083' + path, data=json.dumps(payload).encode(),
+                      headers={'Content-Type': 'application/json'})
+    with urlopen(request, timeout=5) as response:
+        return json.load(response) if response.status != 204 else None
+
+
+def stop_webrtc():
+    if os.getenv('WEBRTC_PORT'):
+        try:
+            webrtc_request('/stop', {})
+        except URLError as error:
+            if not isinstance(error.reason, ConnectionRefusedError):
+                raise
+
+
 class Device:
     def inspect(self, apk):
         tools = sorted(Path(os.environ['ANDROID_HOME']).glob('build-tools/*/aapt2'))
@@ -68,6 +86,7 @@ class Device:
         return package[1], activity[1]
 
     def reset(self):
+        stop_webrtc()
         # The launcher can exit while QEMU keeps running, so stop the Android
         # emulator itself before trusting the supervisor's device status.
         with suppress(RuntimeError, subprocess.TimeoutExpired):
@@ -143,6 +162,7 @@ class Device:
         return False
 
     def disconnect(self):
+        stop_webrtc()
         supervisor('restart', 'vnc_server')
 
 
@@ -508,8 +528,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, {})
             elif path == '/':
                 self.respond(200, Path(__file__).with_name('index.html').read_bytes(), 'text/html; charset=utf-8')
+            elif path == '/rtc.js':
+                self.respond(200, Path(__file__).with_name('rtc.js').read_bytes(), 'text/javascript; charset=utf-8')
             elif path == '/api/status':
-                self.respond(200, {**lab.snapshot(), 'user': owner})
+                self.respond(200, {**lab.snapshot(), 'user': owner, 'webrtc': bool(os.getenv('WEBRTC_PORT'))})
             elif re.fullmatch(r'/api/jobs/[a-f0-9]{32}', path):
                 with lab.lock:
                     job = lab.db.execute('SELECT id, status, error, result FROM jobs WHERE id=?', (path.rsplit('/', 1)[-1],)).fetchone()
@@ -550,6 +572,23 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 lab.release(owner)
             self.respond(200, lab.snapshot())
+        elif path == '/api/webrtc/offer':
+            if role != 'member':
+                raise Problem(403, 'A member account is required')
+            if not os.getenv('WEBRTC_PORT'):
+                raise Problem(503, 'WebRTC is not configured')
+            offer = json.loads(self.body(48 * 1024))
+            if not isinstance(offer, dict) or not isinstance(offer.get('sdp'), str) or offer.get('type') != 'offer':
+                raise Problem(400, 'Invalid WebRTC offer')
+            with lab.lock:
+                lab.require_owner(owner)
+                if lab.phase != 'ready' or lab.disconnect_pending:
+                    raise Problem(409, 'Device is preparing')
+                try:
+                    answer = webrtc_request('/offer', {'sdp': offer['sdp'], 'expires': lab.lease_until})
+                except (URLError, TimeoutError) as error:
+                    raise Problem(503, 'WebRTC connection could not be started') from error
+            self.respond(200, answer)
         elif path == '/api/jobs':
             payload = json.loads(self.body(8192))
             if role == 'ci' and (not isinstance(payload, dict) or payload.get('kind') != 'deploy'):

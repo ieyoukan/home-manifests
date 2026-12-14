@@ -16,11 +16,13 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 `apps/android-lab` はクラスタ内の構成。公開用の `apps/android-lab-public` は Cloudflare Tunnel の Ingress を追加する。NetworkPolicy は Tunnel の namespace からポート 8080 への接続を許可する。ADB・VNC のポートは Service に含めない。
 
+公開構成では WebRTC の暗号化された映像と操作に UDP 30960 を使う。ルーターは `30960/UDP` を `k3s-worker-1` の `192.168.0.23:30960` に転送する。`WEBRTC_PUBLIC_HOST=auto` は起動時に外向きの IPv4 アドレスを取得する。固定 IP または DNS only の DDNS ホスト名も指定できる。ブラウザの接続開始は Cloudflare Access と予約者の照合を経由し、予約終了と端末の初期化で接続を閉じる。
+
 `android-lab.env` に CI 用の `DEPLOY_TOKEN` がある。このファイルは Git の無視対象。対応する SealedSecret は `android-lab-secrets.enc.yaml`。
 
 ## チームで使う
 
-- 操作画面で「15分予約・延長」を押すと端末が表示される。予約者が操作できる。利用を続けるときは同じボタンで延長する。
+- 操作画面で「15分予約・延長」を押すと WebRTC で端末が表示される。UDP が通らない回線では「VNC に切り替え」を使う。利用を続けるときは予約ボタンで延長する。
 - Camereon の初回起動でカメラの許可が表示されたら、画面で許可すると合成画像のプレビューを試せる。
 - 予約中の CI ジョブはキューで待つ。終了・期限切れでは既存 VNC 接続を閉じてから CI ジョブを処理する。CI ジョブが残っている間は新しい予約を待たせる。
 - 「端末を初期化して APK を再インストール」で端末を再起動し、Android のユーザーデータと SD カードを初期化して現在の APK を入れ直す。アプリデータ、共有ストレージ、権限設定も初期状態になる。バックエンドの DB はテスト用アカウント・環境を使う。

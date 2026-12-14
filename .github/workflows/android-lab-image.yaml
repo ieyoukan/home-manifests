@@ -21,8 +21,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/android-lab/image/rtc/go.mod
+          cache-dependency-path: apps/android-lab/image/rtc/go.sum
       - run: pip install 'Pillow==13.0.0' 'PyJWT[crypto]==2.10.1'
       - run: python -m unittest discover -s apps/android-lab/tests -v
+      - run: go -C apps/android-lab/image/rtc test ./...
       - run: kubectl kustomize apps/android-lab > /tmp/android-lab.yaml
       - run: kubectl kustomize apps/android-lab-public > /tmp/android-lab-public.yaml
   image:

@@ -4,8 +4,32 @@ namespace: android-lab
 resources:
   - ../android-lab
   - ingress.yaml
+  - webrtc.yaml
 configMapGenerator:
   - name: android-lab-access
     literals:
       - ACCESS_TEAM_DOMAIN=https://p-nasi.cloudflareaccess.com
       - ACCESS_AUD=f253caddad18f9ffb307f45f9f3b28000f4461aea911066d4e47751532e1b154
+patches:
+  - target:
+      kind: Deployment
+      name: android-lab
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: android-lab
+      spec:
+        template:
+          spec:
+            containers:
+              - name: android
+                env:
+                  - name: WEBRTC_PORT
+                    value: "30960"
+                  - name: WEBRTC_NODE_IP
+                    valueFrom:
+                      fieldRef:
+                        fieldPath: status.hostIP
+                  - name: WEBRTC_PUBLIC_HOST
+                    value: auto
