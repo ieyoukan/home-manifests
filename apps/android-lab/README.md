@@ -2,7 +2,7 @@
 
 Docker-Android の Android 14 を常駐させる。チームは `https://android.youkan.uk` で端末を予約してブラウザから操作する。GitHub Actions は APK を送ってジョブを登録すると終了し、端末の初期化・インストール・起動はクラスタ側で実行する。
 
-配置先は KVM を持つ `k3s-worker-1`。Android に CPU 2 コア・メモリ上限 6 GiB、ジョブと APK 用に PVC 20 GiB を割り当てる。AVD はコンテナ内に作るため、ノードのイメージ・AVD 用にもディスク空き容量が必要。
+配置先は KVM を持つ `k3s-worker-1`。Android に CPU 2 コア・メモリ上限 8 GiB、ジョブと APK 用に PVC 20 GiB を割り当てる。AVD はコンテナ内に作るため、ノードのイメージ・AVD 用にもディスク空き容量が必要。
 
 ## 初回の公開
 
