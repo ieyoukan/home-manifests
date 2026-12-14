@@ -199,13 +199,14 @@ class DeviceTests(unittest.TestCase):
             card = avd / 'sdcard.img'
             card.touch()
             with (
-                patch.dict(os.environ, {'WORK_PATH': directory}),
+                patch.dict(os.environ, {'WORK_PATH': directory, 'ANDROID_HOME': '/opt/android'}),
                 patch.object(server, 'supervisor', return_value='RUNNING') as supervisor,
-                patch.object(server, 'adb', return_value='1'),
+                patch.object(server, 'adb', return_value='1') as adb,
             ):
                 server.Device().reset()
             supervisor.assert_any_call('stop', 'device')
             supervisor.assert_any_call('start', 'device')
+            self.assertEqual(adb.call_args_list[0].args, ('emu', 'kill'))
             self.assertTrue(config.exists())
             self.assertFalse(card.exists())
 

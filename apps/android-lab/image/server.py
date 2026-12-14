@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import subprocess
 import tempfile
@@ -66,9 +68,29 @@ class Device:
         return package[1], activity[1]
 
     def reset(self):
+        # The launcher can exit while QEMU keeps running, so stop the Android
+        # emulator itself before trusting the supervisor's device status.
+        with suppress(RuntimeError, subprocess.TimeoutExpired):
+            adb('emu', 'kill', timeout=5)
         status = supervisor('status', 'device')
         if 'RUNNING' in status or 'STARTING' in status:
             supervisor('stop', 'device')
+        qemu_root = Path(os.environ['ANDROID_HOME']) / 'emulator' / 'qemu'
+        deadline = time.monotonic() + 15
+        while True:
+            remaining = []
+            for executable in Path('/proc').glob('[0-9]*/exe'):
+                with suppress(OSError):
+                    if executable.readlink().is_relative_to(qemu_root):
+                        remaining.append(int(executable.parent.name))
+            if not remaining:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError('The previous Android emulator did not stop')
+            for pid in remaining:
+                with suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGTERM)
+            time.sleep(1)
         # The emulator wipes Android's user data at startup. An AVD's optional
         # SD card is independent, so remove its image before starting.
         (Path(os.environ['WORK_PATH']) / 'emulator' / 'sdcard.img').unlink(missing_ok=True)
