@@ -226,6 +226,30 @@ class DeviceTests(unittest.TestCase):
                 server.Device().install(artifact, 'uk.youkan.test', 'uk.youkan.test.MainActivity')
             self.assertEqual(mock_adb.call_count, 2)
 
+    def test_launch_timeout_waits_for_a_permission_prompt_from_the_installed_app(self):
+        permission = ('ActivityRecord{abc u0 com.google.android.permissioncontroller/'
+                      'com.android.permissioncontroller.permission.ui.GrantPermissionsActivity t8}')
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = Path(directory) / 'artifact'
+            artifact.touch()
+            for requester in ('uk.youkan.test', 'uk.youkan.other'):
+                with self.subTest(requester=requester):
+                    activities = (
+                        f'    topResumedActivity={permission}\n'
+                        f'    * Hist  #1: {permission}\n'
+                        f'      resultTo=ActivityRecord{{def u0 {requester}/.MainActivity t8}}\n'
+                    )
+                    with (
+                        patch.object(server, 'adb', side_effect=['Success', 'Status: timeout', activities]),
+                        patch.object(server.time, 'monotonic', side_effect=[0, 1, 21]),
+                        patch.object(server.time, 'sleep'),
+                    ):
+                        if requester == 'uk.youkan.test':
+                            server.Device().install(artifact, 'uk.youkan.test', '.MainActivity')
+                        else:
+                            with self.assertRaisesRegex(RuntimeError, 'Status: timeout'):
+                                server.Device().install(artifact, 'uk.youkan.test', '.MainActivity')
+
 
 if __name__ == '__main__':
     unittest.main()

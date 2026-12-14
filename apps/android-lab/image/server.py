@@ -114,7 +114,33 @@ class Device:
             adb('install', str(install_path), timeout=180)
         output = adb('shell', 'am', 'start', '-W', '-n', shlex.quote(f'{package}/{activity}'))
         if re.search(r'Error|Exception|Status:\s*(?!ok)\S+', output):
+            if re.search(r'^Status: timeout$', output, re.M) and self.wait_for_permission_prompt(package):
+                return
             raise RuntimeError(output[-4000:])
+
+    def wait_for_permission_prompt(self, package):
+        # Android may wait for an answer before am start -W reports completion.
+        # Only accept a system permission dialog that will return to this APK.
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                activities = adb('shell', 'dumpsys', 'activity', 'activities', timeout=5)
+            except (RuntimeError, subprocess.TimeoutExpired):
+                return False
+            resumed = re.search(
+                r'topResumedActivity=(ActivityRecord\{[^\n]* '
+                r'com\.(?:google\.)?android\.permissioncontroller/[^\s]*\.GrantPermissionsActivity [^\n]*\})',
+                activities,
+            )
+            if resumed:
+                for entry in re.split(r'(?m)^[ \t]*\* Hist\s+#\d+: ', activities)[1:]:
+                    header, _, details = entry.partition('\n')
+                    if header.rstrip() == resumed[1] and re.search(
+                        rf'(?m)^[ \t]*resultTo=ActivityRecord\{{[^\n]* {re.escape(package)}/\S+ ', details,
+                    ):
+                        return True
+            time.sleep(2)
+        return False
 
     def disconnect(self):
         supervisor('restart', 'vnc_server')

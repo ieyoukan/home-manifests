@@ -19,6 +19,7 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 ## チームで使う
 
 - 操作画面で「15分予約・延長」を押すと端末が表示される。予約者が操作できる。利用を続けるときは同じボタンで延長する。
+- Camereon の初回起動でカメラの許可が表示されたら、画面で許可すると合成画像のプレビューを試せる。
 - 予約中の CI ジョブはキューで待つ。終了・期限切れでは既存 VNC 接続を閉じてから CI ジョブを処理する。CI ジョブが残っている間は新しい予約を待たせる。
 - 「端末を初期化して APK を再インストール」で端末を再起動し、Android のユーザーデータと SD カードを初期化して現在の APK を入れ直す。アプリデータ、共有ストレージ、権限設定も初期状態になる。バックエンドの DB はテスト用アカウント・環境を使う。
 - 「カメラ画像」で PNG/JPEG を選ぶと、その画像を背面カメラへ渡して端末を再起動する。APK も再インストールする。画像は 8 MiB・16 メガピクセル以下。
@@ -87,4 +88,4 @@ kubectl kustomize apps/android-lab-public
 docker build --platform linux/amd64 -t android-lab:verify apps/android-lab/image
 ```
 
-Docker-Android のバージョンとダイジェストは Dockerfile で固定する。上流の端末起動処理にある `/etc/passwd` の先頭行削除を取り除き、端末の反復初期化でユーザー情報が欠けるのを防ぐ。`USER_BEHAVIOR_ANALYTICS=false` で利用状況の送信を無効にする。
+Docker-Android のバージョンとダイジェストは Dockerfile で固定する。描画には SwiftShader を使い、ゲスト Vulkan は無効にする。上流の端末起動処理にある `/etc/passwd` の先頭行削除を取り除き、端末の反復初期化でユーザー情報が欠けるのを防ぐ。`USER_BEHAVIOR_ANALYTICS=false` で利用状況の送信を無効にする。
