@@ -39,6 +39,12 @@ spec:
               value: "false"
             - name: EMULATOR_DEVICE
               value: Samsung Galaxy S10
+            - name: EMULATOR_NO_SKIN
+              value: "true"
+            - name: EMULATOR_CONFIG_PATH
+              value: /etc/android-lab/avd-display.ini
+            - name: SCREEN_WIDTH
+              value: "960"
             - name: EMULATOR_GPU
               value: swiftshader
             - name: EMULATOR_DATA_PARTITION
@@ -58,7 +64,7 @@ spec:
               cpu: "1"
               memory: 6Gi
             limits:
-              cpu: "2"
+              cpu: "3"
               memory: 8Gi
           volumeMounts:
             - name: kvm
@@ -67,6 +73,9 @@ spec:
               mountPath: /dev/shm
             - name: data
               mountPath: /var/lib/android-lab
+            - name: avd-display
+              mountPath: /etc/android-lab
+              readOnly: true
           readinessProbe:
             exec:
               command:
@@ -123,6 +132,9 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: android-lab-data
+        - name: avd-display
+          configMap:
+            name: android-lab-avd-display
         - name: gateway-config
           configMap:
             name: android-lab-nginx

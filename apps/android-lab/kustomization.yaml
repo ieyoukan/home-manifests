@@ -12,6 +12,9 @@ configMapGenerator:
   - name: android-lab-nginx
     files:
       - nginx.conf
+  - name: android-lab-avd-display
+    files:
+      - avd-display.ini
 images:
   - name: ghcr.io/ieyoukan/home-manifests/android-lab
     newTag: latest
