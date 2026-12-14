@@ -44,7 +44,7 @@ spec:
             - name: EMULATOR_DATA_PARTITION
               value: 4096m
             - name: EMULATOR_ADDITIONAL_ARGS
-              value: -memory 3072 -cores 2
+              value: -memory 3072 -cores 2 -feature -Vulkan
             - name: PUBLIC_URL
               value: https://android.youkan.uk
           envFrom:
