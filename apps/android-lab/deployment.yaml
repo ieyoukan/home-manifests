@@ -40,7 +40,7 @@ spec:
             - name: EMULATOR_DEVICE
               value: Samsung Galaxy S10
             - name: EMULATOR_GPU
-              value: software
+              value: swiftshader
             - name: EMULATOR_DATA_PARTITION
               value: 4096m
             - name: EMULATOR_ADDITIONAL_ARGS
