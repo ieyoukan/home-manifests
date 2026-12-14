@@ -28,7 +28,9 @@
   <button id="release" disabled>利用を終了</button>
   <button id="reset" disabled>端末を初期化して APK を再インストール</button>
   <label>カメラ画像 <input id="camera" type="file" accept="image/png,image/jpeg" disabled></label>
+  <button id="webcam" aria-pressed="false" hidden disabled>Webカメラを使う</button>
 </div>
+<p id="camera-status" role="status" class="muted"></p>
 <p id="message" role="alert"></p>
 <section id="device" aria-label="予約した Android 端末" hidden>
   <p id="connection-status" role="status"></p>
@@ -50,6 +52,7 @@
   const labels = {starting: '起動中', ready: '操作可能', deploying: '初期化・インストール中', disconnecting: '接続を終了中', error: '要確認'};
   let requestRunning = false;
   let actionError = '';
+  let liveCamera = false;
   async function request(path, options = {}) {
     const response = await fetch(path, {credentials: 'same-origin', ...options});
     const result = await response.json();
@@ -66,7 +69,8 @@
     elements.reserve.disabled = requestRunning || (!owned && (state.lease.owner || waiting || !['ready', 'error'].includes(state.phase)));
     elements.release.disabled = requestRunning || !owned;
     elements.reset.disabled = elements.camera.disabled = requestRunning || !owned || !['ready', 'error'].includes(state.phase);
-    viewer.update(owned && available ? state.lease.until : 0, state.webrtc);
+    liveCamera = state.webcam;
+    viewer.update(owned && available ? state.lease.until : 0, state.webrtc, state.webcam);
     elements.jobs.replaceChildren(...state.jobs.map(job => {
       const row = document.createElement('tr');
       for (const value of [job.id, job.status, job.error || (job.result && job.result.commit) || '']) {
@@ -80,11 +84,18 @@
     if (requestRunning) return;
     requestRunning = true;
     actionError = '';
+    viewer.webcam.blocked = true;
+    viewer.webcam.updateButton();
     for (const id of ['reserve', 'release', 'reset', 'camera']) elements[id].disabled = true;
     elements.message.textContent = '処理中…';
     try { await operation(); elements.message.textContent = ''; }
     catch (error) { actionError = error.message; elements.message.textContent = actionError; }
-    finally { requestRunning = false; await refresh().catch(() => {}); }
+    finally {
+      requestRunning = false;
+      viewer.webcam.blocked = false;
+      viewer.webcam.updateButton();
+      await refresh().catch(() => {});
+    }
   }
   function post(path, value) {
     return request(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID()}, body: JSON.stringify(value)});
@@ -96,12 +107,32 @@
     const file = elements.camera.files[0];
     if (!file) return;
     if (file.size > 8 * 1024 * 1024 || file.size === 0) throw new Error('8 MiB 以下の PNG または JPEG を選んでください');
-    const bytes = await file.arrayBuffer();
-    const hash = await crypto.subtle.digest('SHA-256', bytes);
-    const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
-    await request(`/api/uploads/${sha256}/0`, {method: 'PUT', body: bytes});
-    await post('/api/jobs', {kind: 'camera', camera: {sha256, size: bytes.byteLength, parts: 1}});
-    elements.camera.value = '';
+    viewer.webcam.stop();
+    viewer.webcam.status.textContent = 'カメラ画像を送信中…';
+    try {
+      const bytes = await file.arrayBuffer();
+      const hash = await crypto.subtle.digest('SHA-256', bytes);
+      const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+      await request(`/api/uploads/${sha256}/0`, {method: 'PUT', body: bytes});
+      const job = await post('/api/jobs', {kind: 'camera', camera: {sha256, size: bytes.byteLength, parts: 1}});
+      if (liveCamera) {
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const result = await request(`/api/jobs/${job.id}`);
+          if (result.status === 'failed') throw new Error(result.error || 'カメラ画像を変更できませんでした');
+          if (result.status === 'succeeded') {
+            viewer.webcam.status.textContent = '背面カメラの画像を切り替えました。';
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+      }
+      viewer.webcam.status.textContent = 'カメラ画像の変更を受け付けました。';
+    } catch (error) {
+      viewer.webcam.status.textContent = '';
+      throw error;
+    } finally {
+      elements.camera.value = '';
+    }
   });
   function showError(error) {
     viewer.update(0, false);

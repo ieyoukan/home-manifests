@@ -51,6 +51,18 @@ if os.getenv('WEBRTC_PORT'):
         'stdout_logfile_maxbytes': '0',
         'redirect_stderr': 'true',
     }
+if os.getenv('LAB_CAMERA_DEVICE'):
+    config['program:camera'] = {
+        'command': 'python3 -u /opt/android-lab/camera_feed.py',
+        'autostart': 'true',
+        'autorestart': 'true',
+        'priority': '7',
+        'stopasgroup': 'true',
+        'killasgroup': 'true',
+        'stdout_logfile': '/dev/fd/1',
+        'stdout_logfile_maxbytes': '0',
+        'redirect_stderr': 'true',
+    }
 Path(os.environ['LOG_PATH']).mkdir(parents=True, exist_ok=True)
 with open('/tmp/android-lab-supervisord.conf', 'w') as output:
     config.write(output)

@@ -22,6 +22,8 @@ patches:
       spec:
         template:
           spec:
+            securityContext:
+              supplementalGroups: [44]
             containers:
               - name: android
                 env:
@@ -33,3 +35,15 @@ patches:
                         fieldPath: status.hostIP
                   - name: WEBRTC_PUBLIC_HOST
                     value: auto
+                  - name: LAB_CAMERA_DEVICE
+                    value: /dev/video0
+                  - name: LAB_WEBCAM_FRAME
+                    value: /dev/shm/android-lab-webcam.jpg
+                volumeMounts:
+                  - name: camera-loopback
+                    mountPath: /dev/video0
+            volumes:
+              - name: camera-loopback
+                hostPath:
+                  path: /dev/video42
+                  type: CharDevice

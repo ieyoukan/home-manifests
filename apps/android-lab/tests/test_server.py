@@ -146,6 +146,23 @@ class QueueTests(QueueFixture):
         self.assertEqual(self.lab.owner, 'member@example.com')
         self.assertTrue(Path(json.loads((self.root / 'camera.json').read_text())['path']).exists())
 
+    def test_live_camera_change_preserves_the_running_app_and_reservation(self):
+        self.lab.enqueue(self.payload, 'run-1')
+        self.lab.step()
+        self.lab.reserve('member@example.com')
+        camera = self.upload((Path(__file__).parents[1] / 'image/camera.png').read_bytes())
+        job = self.lab.enqueue({'kind': 'camera', 'camera': camera}, 'camera-1', 'member@example.com')
+        with patch.dict(os.environ, {'LAB_CAMERA_DEVICE': '/dev/video0'}):
+            self.lab.step()
+        self.assertEqual(self.device.events, ['reset', 'install'])
+        state = self.lab.snapshot()
+        self.assertEqual(state['phase'], 'ready')
+        self.assertEqual(state['current']['commit'], self.payload['commit'])
+        self.assertEqual(state['lease']['owner'], 'member@example.com')
+        self.assertEqual(next(item for item in state['jobs'] if item['id'] == job)['status'], 'succeeded')
+        self.assertEqual(json.loads((self.root / 'camera.json').read_text())['path'],
+                         str(self.root / 'artifacts' / camera['sha256']))
+
     def test_interrupted_reset_can_restore_last_successful_apk(self):
         self.lab.enqueue(self.payload, 'run-1')
         self.lab.step()

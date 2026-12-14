@@ -315,12 +315,14 @@ class Lab:
             return job_id
 
     def perform(self, payload):
+        kind = payload['kind']
+        change_camera = kind == 'camera' and bool(os.getenv('LAB_CAMERA_DEVICE'))
         with self.lock:
             current = self.setting('current') or self.setting('last_success')
-        if payload['kind'] == 'deploy':
+        if kind == 'deploy':
             current = {key: payload[key] for key in ('apk', 'commit', 'repository', 'run_url')}
         package = activity = None
-        if current:
+        if current and not change_camera:
             apk = self.root / 'artifacts' / current['apk']['sha256']
             package, activity = self.device.inspect(apk)
         if 'camera' in payload:
@@ -328,7 +330,9 @@ class Lab:
             temporary = self.root / 'camera.tmp'
             temporary.write_text(json.dumps({'path': str(image)}))
             temporary.replace(self.root / 'camera.json')
-        elif payload['kind'] == 'deploy':
+            if change_camera:
+                return current
+        elif kind == 'deploy':
             (self.root / 'camera.json').unlink(missing_ok=True)
         with self.lock:
             self.set_setting('current', None)
@@ -379,7 +383,8 @@ class Lab:
                 if not job:
                     return False
                 action = 'job'
-                self.phase = 'deploying'
+                if not (os.getenv('LAB_CAMERA_DEVICE') and json.loads(job['payload'])['kind'] == 'camera'):
+                    self.phase = 'deploying'
                 self.db.execute("UPDATE jobs SET status='running' WHERE id=?", (job['id'],))
                 self.db.commit()
         try:
@@ -531,7 +536,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/rtc.js':
                 self.respond(200, Path(__file__).with_name('rtc.js').read_bytes(), 'text/javascript; charset=utf-8')
             elif path == '/api/status':
-                self.respond(200, {**lab.snapshot(), 'user': owner, 'webrtc': bool(os.getenv('WEBRTC_PORT'))})
+                self.respond(200, {**lab.snapshot(), 'user': owner, 'webrtc': bool(os.getenv('WEBRTC_PORT')),
+                                   'webcam': bool(os.getenv('LAB_WEBCAM_FRAME'))})
             elif re.fullmatch(r'/api/jobs/[a-f0-9]{32}', path):
                 with lab.lock:
                     job = lab.db.execute('SELECT id, status, error, result FROM jobs WHERE id=?', (path.rsplit('/', 1)[-1],)).fetchone()

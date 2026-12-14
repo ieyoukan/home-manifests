@@ -184,7 +184,11 @@ func (b *bridge) negotiate(requestCtx context.Context, sdp string, expiry time.T
 	done := make(chan struct{})
 	connected := make(chan struct{})
 	input := make(chan []byte, 96)
-	var connectedOnce, channelOnce sync.Once
+	var connectedOnce, channelOnce, cameraOnce sync.Once
+	var camera *webcam
+	if path := os.Getenv("LAB_WEBCAM_FRAME"); path != "" {
+		camera = &webcam{path: path}
+	}
 
 	peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		switch state {
@@ -195,6 +199,16 @@ func (b *bridge) negotiate(requestCtx context.Context, sdp string, expiry time.T
 		}
 	})
 	peer.OnDataChannel(func(channel *webrtc.DataChannel) {
+		if channel.Label() == "camera" && camera != nil {
+			accepted := false
+			cameraOnce.Do(func() { accepted = true })
+			if accepted {
+				camera.attach(channel)
+			} else {
+				_ = channel.Close()
+			}
+			return
+		}
 		if channel.Label() != "input" {
 			_ = channel.Close()
 			return
@@ -229,6 +243,9 @@ func (b *bridge) negotiate(requestCtx context.Context, sdp string, expiry time.T
 	go func() {
 		defer close(done)
 		defer cancel()
+		if camera != nil {
+			defer camera.close()
+		}
 		select {
 		case <-connected:
 			runSession(ctx, cancel, peer, video, input)

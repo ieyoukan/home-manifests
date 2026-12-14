@@ -10,6 +10,7 @@ class DeviceViewer {
     this.transport = document.getElementById('transport');
     this.retry = document.getElementById('reconnect');
     this.navigation = [...document.querySelectorAll('[data-android-key]')];
+    this.webcam = new WebcamSource();
     this.mode = 'webrtc';
     this.lease = 0;
     this.moveFrame = 0;
@@ -35,7 +36,9 @@ class DeviceViewer {
     window.addEventListener('pagehide', () => this.close());
   }
 
-  update(lease, enabled) {
+  update(lease, enabled, webcamEnabled = false) {
+    this.webcamEnabled = webcamEnabled;
+    this.webcam.button.hidden = !lease || !webcamEnabled;
     if (!lease) {
       if (this.lease) {
         this.close();
@@ -53,6 +56,7 @@ class DeviceViewer {
   }
 
   close() {
+    this.webcam.setChannel(null);
     this.releaseInput();
     const peer = this.peer;
     this.peer = null;
@@ -94,6 +98,14 @@ class DeviceViewer {
       this.peer = peer;
       this.channel = peer.createDataChannel('input');
       this.channel.onopen = () => this.playing();
+      if (this.webcamEnabled) {
+        const camera = peer.createDataChannel('camera');
+        this.webcam.setChannel(camera);
+        camera.onopen = () => this.webcam.updateButton();
+        camera.onclose = () => {
+          if (this.webcam.channel === camera) this.webcam.setChannel(null);
+        };
+      }
       peer.addTransceiver('video', {direction: 'recvonly'});
       peer.ontrack = event => {
         if (this.peer !== peer) return;
@@ -221,5 +233,137 @@ class DeviceViewer {
     if (event.key === 'Tab' || event.isComposing) return;
     event.preventDefault();
     if (!event.repeat) this.send({type: 'key', key: event.key, code: event.code, down});
+  }
+}
+
+class WebcamSource {
+  constructor() {
+    this.button = document.getElementById('webcam');
+    this.status = document.getElementById('camera-status');
+    this.generation = 0;
+    this.button.onclick = () => {
+      if (this.stream) {
+        this.stop();
+        this.status.textContent = 'Webカメラを停止しました。';
+      } else {
+        this.start();
+      }
+    };
+  }
+
+  setChannel(channel) {
+    this.stop();
+    this.channel = channel;
+    this.updateButton();
+  }
+
+  updateButton() {
+    this.button.disabled = this.blocked || this.pending || this.channel?.readyState !== 'open';
+    this.button.setAttribute('aria-pressed', String(Boolean(this.stream)));
+    this.button.textContent = this.stream ? 'Webカメラを停止' : 'Webカメラを使う';
+  }
+
+  async start() {
+    if (this.channel?.readyState !== 'open' || this.pending) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.status.textContent = 'このブラウザでは Webカメラを利用できません。';
+      return;
+    }
+
+    const generation = ++this.generation;
+    this.pending = true;
+    this.status.textContent = 'カメラの許可を待っています…';
+    this.updateButton();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {width: {ideal: 640}, height: {ideal: 480}, frameRate: {ideal: 10, max: 15}},
+      });
+      if (generation !== this.generation) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+
+      this.stream = stream;
+      this.preview = document.createElement('video');
+      this.preview.muted = true;
+      this.preview.playsInline = true;
+      this.preview.srcObject = stream;
+      stream.getVideoTracks()[0].addEventListener('ended', () => {
+        if (generation === this.generation) {
+          this.stop();
+          this.status.textContent = 'Webカメラの接続が切れました。';
+        }
+      });
+      await this.preview.play();
+      if (generation !== this.generation) return;
+
+      this.status.textContent = 'Webカメラの映像を背面カメラに送信しています。';
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 480;
+      const context = canvas.getContext('2d', {alpha: false});
+      this.capture(generation, canvas, context);
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.stop();
+      this.status.textContent = error.name === 'NotAllowedError'
+        ? 'ブラウザでカメラの使用を許可してください。'
+        : 'Webカメラを開始できませんでした。';
+    } finally {
+      if (generation === this.generation) {
+        this.pending = false;
+        this.updateButton();
+      }
+    }
+  }
+
+  capture(generation, canvas, context) {
+    if (generation !== this.generation) return;
+    const preview = this.preview;
+    const schedule = () => {
+      if (generation === this.generation) {
+        this.timer = setTimeout(() => this.capture(generation, canvas, context), 100);
+      }
+    };
+    if (!preview.videoWidth || this.channel?.readyState !== 'open' || this.channel.bufferedAmount > 48 * 1024) {
+      schedule();
+      return;
+    }
+
+    const scale = Math.min(canvas.width / preview.videoWidth, canvas.height / preview.videoHeight);
+    const width = preview.videoWidth * scale;
+    const height = preview.videoHeight * scale;
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(preview, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    const send = (blob, lowerQuality) => {
+      if (generation !== this.generation) return;
+      if (blob && blob.size > 48 * 1024 && lowerQuality) {
+        canvas.toBlob(frame => send(frame, false), 'image/jpeg', 0.48);
+        return;
+      }
+      if (blob && blob.size <= 48 * 1024 && this.channel?.readyState === 'open') {
+        try { this.channel.send(blob); } catch { /* The next frame can retry. */ }
+      }
+      schedule();
+    };
+    canvas.toBlob(frame => send(frame, true), 'image/jpeg', 0.72);
+  }
+
+  stop() {
+    ++this.generation;
+    clearTimeout(this.timer);
+    const wasActive = this.stream || this.pending;
+    for (const track of this.stream?.getTracks() || []) track.stop();
+    if (this.preview) this.preview.srcObject = null;
+    if (wasActive && this.channel?.readyState === 'open') {
+      try { this.channel.send('stop'); } catch { /* The server also clears on disconnect. */ }
+    }
+    if (wasActive) this.status.textContent = '';
+    this.stream = null;
+    this.preview = null;
+    this.pending = false;
+    this.updateButton();
   }
 }
