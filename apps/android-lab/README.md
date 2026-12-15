@@ -22,11 +22,11 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 ## チームで使う
 
-- 操作画面で「15分予約・延長」を押すと WebRTC で端末が表示される。UDP が通らない回線では「VNC に切り替え」を使う。利用を続けるときは予約ボタンで延長する。
+- 操作画面で「15分予約」を押すと WebRTC で端末が表示される。UDP が通らない回線では「VNC に切り替え」を使う。利用を続けるときは予約ボタンで延長する。
 - Camereon の初回起動でカメラの許可が表示されたら、画面で許可すると合成画像のプレビューを試せる。
 - 予約中の CI ジョブはキューで待つ。終了・期限切れでは既存 VNC 接続を閉じてから CI ジョブを処理する。CI ジョブが残っている間は新しい予約を待たせる。
-- 「端末を初期化して APK を再インストール」で端末を再起動し、Android のユーザーデータと SD カードを初期化して現在の APK を入れ直す。アプリデータ、共有ストレージ、権限設定も初期状態になる。バックエンドの DB はテスト用アカウント・環境を使う。
-- 「カメラ画像」で PNG/JPEG を選ぶと、開いているアプリの背面カメラがその画像に切り替わる。画像は 8 MiB・16 メガピクセル以下。
+- 「端末を初期化して再インストール」で端末を再起動し、Android のユーザーデータと SD カードを初期化して現在の APK を入れ直す。アプリデータ、共有ストレージ、権限設定も初期状態になる。バックエンドの DB はテスト用アカウント・環境を使う。
+- 「画像を選ぶ」で PNG/JPEG を最大6枚選び、サムネイルを押すと、開いているアプリの背面カメラがその画像に切り替わる。画像は 8 MiB・16 メガピクセル以下。
 - WebRTC 接続中に「Webカメラを使う」を押し、ブラウザでカメラを許可すると、端末の背面カメラに映像を送る。停止、ブラウザ切断、予約の終了で画像入力へ戻る。マイクは要求しない。映像フレームはサーバーの共有メモリに一時保持する。
 
 初期カメラ画像は `image/camera.png`。QR コードの内容は `https://android.youkan.uk/camera-test`。公開構成では `k3s-worker-1` の V4L2 Loopback デバイス `/dev/video42` を Pod の `/dev/video0` にマウントし、Android Emulator の `webcam0` として使う。`linux-modules-extra` は稼働カーネルと同じバージョンを用意し、`/etc/modprobe.d/android-lab-camera.conf` に `options v4l2loopback devices=1 video_nr=42 card_label=Android-Lab exclusive_caps=1`、`/etc/modules-load.d/android-lab-camera.conf` に `v4l2loopback` を設定する。ベース構成では従来の Emulator `imagefile` を使い、切り替え時に再起動する。
@@ -35,7 +35,9 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 ## アプリの GitHub Actions から使う
 
-Camereon では、`main` を指定した `android-lab` 環境の Secrets に次を設定する。PR の APK ビルドが成功した後、`main` に置いたデプロイ用ワークフローが APK と合成画像を登録する。
+Camereon は PR に `android-lab` ラベルを付け、確認用 APK コメントの PR 専用リンクを開く。公開構成の `CAMEREON_PREVIEWS=1` で、Lab が約2分ごとに main 向けの直近100件の公開 PR を確認する。フォークを除外し、GitHub Actions が同じコミット向けに公開した `pr-番号` の APK と SHA-256 を照合して、合成画像とともに空き端末に配信する。ラベルが付いている間は新しいコミットも対象。ラベルを外すと次回以降の自動配信を止める。別の PR が起動中ならリンク先で「この PR を再配信」を押す。GitHub の API 制限などで同期に失敗した場合は5分後に再試行する。
+
+他のアプリから直接 APK を送る場合は、配信元の信頼できる環境に次の Secrets を設定する。
 
 | Secret | 値 |
 | --- | --- |

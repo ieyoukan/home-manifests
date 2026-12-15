@@ -10,7 +10,7 @@ from PIL import Image, ImageOps
 
 
 SIZE = (640, 480)
-FRAMES_PER_SECOND = 12
+FRAMES_PER_SECOND = 15
 ROOT = Path(os.getenv('LAB_DATA', '/var/lib/android-lab'))
 PRESET = Path('/opt/android-lab/camera.png')
 READY = Path('/tmp/android-lab-camera.ready')

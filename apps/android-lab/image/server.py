@@ -184,6 +184,8 @@ class Lab:
         self.db.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)')
         self.db.execute("UPDATE jobs SET status='failed', error='Process restarted during deployment', finished=? WHERE status='running'", (time.time(),))
         self.db.commit()
+        self.wake = threading.Event()
+        self.previews = None
         self.phase = 'starting'
         self.error = None
         self.owner = None
@@ -205,10 +207,17 @@ class Lab:
             for job in jobs:
                 job['result'] = json.loads(job['result']) if job['result'] else None
             return {'phase': self.phase, 'error': self.error, 'current': self.setting('current'),
+                    'previews': self.previews.targets if self.previews else {},
+                    'preview_error': bool(self.previews and self.previews.failure),
+                    'deployed': self.setting('previews') or {},
                     'lease': {'owner': self.owner, 'until': self.lease_until}, 'jobs': jobs}
 
-    def reserve(self, owner):
+    def reserve(self, owner, expected=None):
         with self.lock:
+            if expected is not None:
+                current = self.setting('current') or {}
+                if current.get('repository') != 'camereon-dev/camereon' or current.get('commit') != expected:
+                    raise Problem(409, '対象のビルドが変わりました。再配信してください。')
             if self.owner == owner and self.lease_until > time.time():
                 self.lease_until = time.time() + 15 * 60
                 return
@@ -227,6 +236,7 @@ class Lab:
             self.require_owner(owner)
             self.lease_until = 0
             self.disconnect_pending = True
+            self.wake.set()
 
     def assemble(self, upload, kind):
         if not isinstance(upload, dict):
@@ -312,6 +322,7 @@ class Lab:
             self.db.execute('INSERT INTO jobs (id, request_key, payload, owner, status, created) VALUES (?, ?, ?, ?, ?, ?)',
                             (job_id, request_key, encoded, owner, 'queued', time.time()))
             self.db.commit()
+            self.wake.set()
             return job_id
 
     def perform(self, payload):
@@ -417,6 +428,8 @@ class Lab:
                 self.owner, self.lease_until = None, 0
                 self.disconnect_pending = False
             self.cleanup()
+            if self.previews and action == 'disconnect' and self.previews.targets:
+                self.previews.wake.set()
         return True
 
     def work(self):
@@ -428,8 +441,9 @@ class Lab:
             with self.lock:
                 self.phase, self.error = 'error', str(error)[-4000:]
         while True:
-            self.step()
-            time.sleep(1)
+            self.wake.clear()
+            if not self.step():
+                self.wake.wait(1)
 
 
 class Authentication:
@@ -568,13 +582,23 @@ class Handler(BaseHTTPRequestHandler):
             temporary.replace(directory / str(int(match[2])))
             os.utime(directory, None)
             self.respond(200, {})
+        elif path == '/api/preview':
+            if role != 'member' or not lab.previews:
+                raise Problem(403, 'A member account is required')
+            value = json.loads(self.body(1024))
+            if (not isinstance(value, dict) or not re.fullmatch('[0-9a-f]{40}', str(value.get('sha')))
+                    or not lab.previews.request(str(value.get('pr')), value['sha'])):
+                raise Problem(409, 'PR のラベルと最新のコミットを確認してください。')
+            self.respond(202, {})
         elif path in ('/api/lease', '/api/release'):
             if role != 'member':
                 raise Problem(403, 'A member account is required')
             # Consume the small JSON body before reusing this HTTP connection.
-            json.loads(self.body(1024))
+            value = json.loads(self.body(1024))
+            if not isinstance(value, dict):
+                raise Problem(400, 'Invalid lease request')
             if path == '/api/lease':
-                lab.reserve(owner)
+                lab.reserve(owner, value.get('sha'))
             else:
                 lab.release(owner)
             self.respond(200, lab.snapshot())
@@ -594,6 +618,8 @@ class Handler(BaseHTTPRequestHandler):
                     answer = webrtc_request('/offer', {'sdp': offer['sdp'], 'expires': lab.lease_until})
                 except (URLError, TimeoutError) as error:
                     raise Problem(503, 'WebRTC connection could not be started') from error
+            with suppress(RuntimeError, subprocess.TimeoutExpired, ValueError):
+                answer['window'] = json.loads(run(['python3', str(Path(__file__).with_name('window.py'))], 2))
             self.respond(200, answer)
         elif path == '/api/jobs':
             payload = json.loads(self.body(8192))
@@ -612,5 +638,9 @@ if __name__ == '__main__':
     server = ThreadingHTTPServer(('127.0.0.1', 8081), Handler)
     server.lab, server.auth = lab, Authentication()
     server.worker = threading.Thread(target=lab.work, daemon=True)
+    if os.getenv('CAMEREON_PREVIEWS') == '1':
+        from previews import Previews
+        lab.previews = Previews(lab)
+        threading.Thread(target=lab.previews.work, daemon=True).start()
     server.worker.start()
     server.serve_forever()

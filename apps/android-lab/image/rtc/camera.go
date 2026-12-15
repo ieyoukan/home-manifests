@@ -39,7 +39,7 @@ func (camera *webcam) receive(message webrtc.DataChannelMessage) {
 		return
 	}
 	if len(message.Data) > maxCameraFrame || !bytes.HasPrefix(message.Data, []byte{0xff, 0xd8, 0xff}) ||
-		!bytes.HasSuffix(message.Data, []byte{0xff, 0xd9}) || time.Since(camera.last) < 75*time.Millisecond {
+		!bytes.HasSuffix(message.Data, []byte{0xff, 0xd9}) || time.Since(camera.last) < 50*time.Millisecond {
 		return
 	}
 	camera.last = time.Now()

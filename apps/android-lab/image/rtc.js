@@ -11,6 +11,23 @@ class DeviceViewer {
     this.retry = document.getElementById('reconnect');
     this.navigation = [...document.querySelectorAll('[data-android-key]')];
     this.webcam = new WebcamSource();
+    this.viewport = document.getElementById('viewport');
+    this.crop = document.getElementById('crop');
+    this.focusButton = document.getElementById('focus');
+    this.crop.onclick = () => {
+      this.desktop = !this.desktop;
+      this.layout();
+    };
+    this.focusButton.onclick = () => this.focus(!this.panel.classList.contains('focus'));
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') this.focus(false);
+    });
+    document.getElementById('controls').onclick = () => {
+      this.focus(false);
+      document.querySelector('aside').scrollIntoView({block:'start'});
+    };
+    this.video.addEventListener('resize', () => this.layout());
+    new ResizeObserver(() => this.layout()).observe(this.viewport.parentElement);
     this.mode = 'webrtc';
     this.lease = 0;
     this.moveFrame = 0;
@@ -55,7 +72,40 @@ class DeviceViewer {
     if (changed && (this.mode === 'webrtc' || this.vnc.hidden)) this.connect();
   }
 
+  focus(value) {
+    this.panel.classList.toggle('focus', value);
+    this.focusButton.textContent = value ? '元に戻す' : '拡大';
+  }
+
+  layout() {
+    const box = this.window;
+    const video = this.video;
+    const stage = this.viewport.parentElement;
+    const valid = box && !video.hidden && box.width > 0 && box.height > 0 &&
+      box.x >= 0 && box.y >= 0 && box.x + box.width <= video.videoWidth && box.y + box.height <= video.videoHeight;
+    this.crop.hidden = !valid;
+    this.crop.textContent = this.desktop ? '端末のみ表示' : 'デスクトップ全体';
+    if (!valid || this.desktop) {
+      this.viewport.style.cssText = video.style.cssText = '';
+      return;
+    }
+    // Clip the full video so point() still uses the original X11 coordinates.
+    const scale = Math.min(stage.clientWidth / box.width, stage.clientHeight / box.height);
+    const width = box.width * scale, height = box.height * scale;
+    Object.assign(this.viewport.style, {
+      width: width + 'px', height: height + 'px', left: (stage.clientWidth - width) / 2 + 'px',
+      top: (stage.clientHeight - height) / 2 + 'px',
+    });
+    Object.assign(video.style, {
+      width: video.videoWidth * scale + 'px', height: video.videoHeight * scale + 'px',
+      left: -box.x * scale + 'px', top: -box.y * scale + 'px',
+    });
+  }
+
   close() {
+    this.focus(false);
+    this.window = null;
+    this.layout();
     this.webcam.setChannel(null);
     this.releaseInput();
     const peer = this.peer;
@@ -99,7 +149,7 @@ class DeviceViewer {
       this.channel = peer.createDataChannel('input');
       this.channel.onopen = () => this.playing();
       if (this.webcamEnabled) {
-        const camera = peer.createDataChannel('camera');
+        const camera = peer.createDataChannel('camera', {ordered:true, maxRetransmits:0});
         this.webcam.setChannel(camera);
         camera.onopen = () => this.webcam.updateButton();
         camera.onclose = () => {
@@ -124,7 +174,10 @@ class DeviceViewer {
       await this.waitForCandidates(peer);
       if (this.peer !== peer) return;
       const answer = await this.post('/api/webrtc/offer', peer.localDescription.toJSON());
-      if (this.peer === peer) await peer.setRemoteDescription(answer);
+      if (this.peer === peer) {
+        this.window = answer.window;
+        await peer.setRemoteDescription(answer);
+      }
     } catch {
       if (!peer || this.peer === peer) this.fail('WebRTC に接続できませんでした。');
     }
@@ -147,6 +200,7 @@ class DeviceViewer {
   playing() {
     if (this.peer && !this.video.hidden && this.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
         this.channel?.readyState === 'open') {
+      this.layout();
       clearTimeout(this.timer);
       this.status.textContent = 'WebRTC で接続済み';
       this.setNavigation(true);
@@ -277,7 +331,7 @@ class WebcamSource {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: {width: {ideal: 640}, height: {ideal: 480}, frameRate: {ideal: 10, max: 15}},
+        video: {width: {ideal: 640}, height: {ideal: 480}, frameRate: {ideal: 15, max: 15}},
       });
       if (generation !== this.generation) {
         for (const track of stream.getTracks()) track.stop();
@@ -321,9 +375,10 @@ class WebcamSource {
   capture(generation, canvas, context) {
     if (generation !== this.generation) return;
     const preview = this.preview;
+    const start = performance.now();
     const schedule = () => {
       if (generation === this.generation) {
-        this.timer = setTimeout(() => this.capture(generation, canvas, context), 100);
+        this.timer = setTimeout(() => this.capture(generation, canvas, context), Math.max(0, 67 - (performance.now() - start)));
       }
     };
     if (!preview.videoWidth || this.channel?.readyState !== 'open' || this.channel.bufferedAmount > 48 * 1024) {
@@ -337,10 +392,11 @@ class WebcamSource {
     context.fillStyle = '#000';
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(preview, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-    const send = (blob, lowerQuality) => {
+    const send = (blob, quality) => {
       if (generation !== this.generation) return;
-      if (blob && blob.size > 48 * 1024 && lowerQuality) {
-        canvas.toBlob(frame => send(frame, false), 'image/jpeg', 0.48);
+      if (blob && blob.size > 48 * 1024 && quality > 0.25) {
+        const next = quality / 2;
+        canvas.toBlob(frame => send(frame, next), 'image/jpeg', next);
         return;
       }
       if (blob && blob.size <= 48 * 1024 && this.channel?.readyState === 'open') {
@@ -348,7 +404,7 @@ class WebcamSource {
       }
       schedule();
     };
-    canvas.toBlob(frame => send(frame, true), 'image/jpeg', 0.72);
+    canvas.toBlob(frame => send(frame, 0.72), 'image/jpeg', 0.72);
   }
 
   stop() {
