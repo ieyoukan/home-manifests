@@ -16,21 +16,34 @@ spec:
     helm:
       releaseName: scanner
       valuesObject:
-        # 役割ごとのイメージ（画面 / API / 復元のワーカー）。tag は初期値で、以後は Argo CD Image Updater が
+        # 役割ごとのイメージ（画面 / API / 復元のワーカー / CUDA 版のワーカー）。tag は初期値で、以後は Argo CD Image Updater が
         # イメージごとに最新の :sha-<コミット> に更新する（apps/argocd/image-updater.yaml）。
         # 3d-scanner の CI は中身の変わったイメージだけを公開するので、画面だけ直したときにワーカーは入れ替わらない。
+        # Image Updater は Application に直接書き込み、git には残さない。Application を作り直すとここまで戻るので、
+        # たまに今の版に合わせる（DB のマイグレーションより古い版に戻すと動かない）。
         web:
           image:
             repository: ghcr.io/ieyoukan/3d-scanner-web
-            tag: sha-979b656
+            tag: sha-18cb2a4
         api:
           image:
             repository: ghcr.io/ieyoukan/3d-scanner-api
-            tag: sha-979b656
+            tag: sha-18cb2a4
         worker:
           image:
             repository: ghcr.io/ieyoukan/3d-scanner-worker
-            tag: sha-979b656
+            tag: sha-18cb2a4
+
+        # GTX 1060（k3s-worker-1 にパススルー、ドライバー 580）で、CUDA 版のワーカーを動かす。
+        # Pod が nvidia.com/gpu を 1 つ要求するので k3s-worker-1 に載り、NVIDIA のランタイムで GPU と nvidia-smi が入る。
+        # false にすると、CPU 版のワーカー（worker.image）に戻る。そのときは下の colmapUseGPU と splatForceCPU も戻す
+        # （GPU を使う設定で GPU が無いと、ワーカーは起動を止める）。
+        gpu:
+          enabled: true
+          runtimeClassName: nvidia
+          image:
+            repository: ghcr.io/ieyoukan/3d-scanner-worker-cuda
+            tag: sha-18cb2a4
 
         # アプリ自体にはログインが無い。認証は Cloudflare Access（scanner.youkan.uk の前段）で行う。
         # マージ前に Cloudflare Zero Trust で Access アプリケーションを作っておくこと（無いと誰でも使える）。
@@ -64,12 +77,16 @@ spec:
           pipeline:
             # resources.limits.cpu と同じ値にする
             numThreads: 4
-            # クラスタに GPU は無いので CPU で学習する。1 反復あたり 1 秒強の見込み
+            # SIFT の特徴抽出と照合に GPU を使う（CUDA 版のワーカーだけ）
+            colmapUseGPU: true
+            # 3DGS を GPU で学習する。反復と縮小率は CPU のときの値のまま。GPU で時間とメモリ（6GB）を測ってから増やす
+            splatForceCPU: false
             splatIterations: 1000
             splatDownscale: 2
 
         # 以下の resources はワーカー（scanner-worker）のもの。画面と API は小さいので chart の既定のまま。
-        # SfM と 3DGS は CPU を使い切る。ワーカーは 5 コア（home-infra の terraform: k3s_worker_defaults）なので、
+        # GPU（nvidia.com/gpu）は chart が gpu.enabled のときに limits に足す。
+        # SfM の本体と OpenMVS のメッシュ化は CPU を使い切る。ワーカーは 5 コア（home-infra の terraform: k3s_worker_defaults）なので、
         # 1 コアは同じノードの他のアプリ（ubichill の本番など）に残し、上限を 4 コアにする。
         # 位置推定は CPU での SIFT の照合が大半で、スレッド数にほぼ比例して速くなる。
         resources:

@@ -219,3 +219,14 @@ spec:
             helm:
               name: worker.image.repository
               tag: worker.image.tag
+        # GTX 1060 用の CUDA 版ワーカー。gpu.enabled のときに使われる。CPU 版（worker）も追い続けるので、
+        # gpu.enabled を false にするだけで CPU 版に戻せる
+        - alias: worker-cuda
+          imageName: ghcr.io/ieyoukan/3d-scanner-worker-cuda
+          commonUpdateSettings:
+            updateStrategy: newest-build
+            allowTags: regexp:^sha-[0-9a-f]+$
+          manifestTargets:
+            helm:
+              name: gpu.image.repository
+              tag: gpu.image.tag
