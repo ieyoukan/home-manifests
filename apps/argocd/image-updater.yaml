@@ -210,12 +210,26 @@ spec:
             helm:
               name: api.image.repository
               tag: api.image.tag
+        # worker と worker-cuda は、どちらか一方しか動かない（gpu.enabled で切り替える）。Image Updater は
+        # 動いていないイメージを飛ばすので、forceUpdate で両方を追い続け、切り替えたときに古い版が出ないようにする
         - alias: worker
           imageName: ghcr.io/ieyoukan/3d-scanner-worker
           commonUpdateSettings:
             updateStrategy: newest-build
+            forceUpdate: true
             allowTags: regexp:^sha-[0-9a-f]+$
           manifestTargets:
             helm:
               name: worker.image.repository
               tag: worker.image.tag
+        # GTX 1060 用の CUDA 版ワーカー。gpu.enabled のときに使われる
+        - alias: worker-cuda
+          imageName: ghcr.io/ieyoukan/3d-scanner-worker-cuda
+          commonUpdateSettings:
+            updateStrategy: newest-build
+            forceUpdate: true
+            allowTags: regexp:^sha-[0-9a-f]+$
+          manifestTargets:
+            helm:
+              name: gpu.image.repository
+              tag: gpu.image.tag
