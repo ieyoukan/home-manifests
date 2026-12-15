@@ -23,7 +23,8 @@ import (
 const (
 	controlAddress = "127.0.0.1:8083"
 	maxOfferSize   = 64 * 1024
-	frameRate      = "24"
+	frameRate      = "36"
+	playoutURI     = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
 )
 
 type offer struct {
@@ -128,7 +129,14 @@ func newAPI(socket *net.UDPConn, advertised ...net.IP) (*webrtc.API, error) {
 			return nil, err
 		}
 	}
-	return webrtc.NewAPI(webrtc.WithSettingEngine(settings)), nil
+	media := &webrtc.MediaEngine{}
+	if err := media.RegisterDefaultCodecs(); err != nil {
+		return nil, err
+	}
+	if err := media.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: playoutURI}, webrtc.RTPCodecTypeVideo); err != nil {
+		return nil, err
+	}
+	return webrtc.NewAPI(webrtc.WithSettingEngine(settings), webrtc.WithMediaEngine(media)), nil
 }
 
 func (b *bridge) closeSession() {
@@ -303,7 +311,7 @@ func gatherAnswer(ctx context.Context, peer *webrtc.PeerConnection, video *webrt
 func runSession(ctx context.Context, cancel context.CancelFunc, peer *webrtc.PeerConnection, video *webrtc.TrackLocalStaticRTP, input <-chan []byte) {
 	var running sync.WaitGroup
 	running.Go(func() {
-		if err := streamScreen(ctx, video); err != nil && ctx.Err() == nil {
+		if err := streamScreen(ctx, video, playoutID(peer)); err != nil && ctx.Err() == nil {
 			log.Printf("Screen stream stopped: %v", err)
 		}
 		cancel()
@@ -319,7 +327,19 @@ func runSession(ctx context.Context, cancel context.CancelFunc, peer *webrtc.Pee
 	running.Wait()
 }
 
-func streamScreen(ctx context.Context, track *webrtc.TrackLocalStaticRTP) error {
+// Only send the hint when the viewer negotiated it. IDs vary by browser.
+func playoutID(peer *webrtc.PeerConnection) uint8 {
+	for _, sender := range peer.GetSenders() {
+		for _, ext := range sender.GetParameters().HeaderExtensions {
+			if ext.URI == playoutURI && ext.ID > 0 && ext.ID < 15 {
+				return uint8(ext.ID)
+			}
+		}
+	}
+	return 0
+}
+
+func streamScreen(ctx context.Context, track *webrtc.TrackLocalStaticRTP, delayID uint8) error {
 	listener, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return err
@@ -329,13 +349,18 @@ func streamScreen(ctx context.Context, track *webrtc.TrackLocalStaticRTP) error 
 	display := os.Getenv("DISPLAY")
 	size := os.Getenv("SCREEN_WIDTH") + "x" + os.Getenv("SCREEN_HEIGHT")
 	output := fmt.Sprintf("rtp://%s?pkt_size=1200", listener.LocalAddr())
+	// Ask for immediate playout of interactive video.
+	delay, err := (rtp.PlayoutDelayExtension{MinDelay: 0, MaxDelay: 0}).Marshal()
+	if err != nil {
+		return err
+	}
 	encoder := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-loglevel", "error",
 		"-filter_threads", "1", "-f", "x11grab", "-draw_mouse", "0",
 		"-framerate", frameRate, "-video_size", size, "-i", display,
 		"-an", "-c:v", "libvpx", "-pix_fmt", "yuv420p", "-deadline", "realtime",
 		"-cpu-used", "8", "-threads", "2", "-lag-in-frames", "0", "-g", frameRate,
 		"-b:v", "1600k", "-maxrate", "1900k", "-bufsize", "450k",
-		"-f", "rtp", "-payload_type", "96", output,
+		"-flush_packets", "1", "-f", "rtp", "-payload_type", "96", output,
 	)
 	encoder.Stderr = os.Stderr
 	if err := encoder.Start(); err != nil {
@@ -359,6 +384,11 @@ func streamScreen(ctx context.Context, track *webrtc.TrackLocalStaticRTP) error 
 		}
 		packet := &rtp.Packet{}
 		if err := packet.Unmarshal(buffer[:count]); err == nil {
+			if delayID != 0 {
+				if err := packet.SetExtension(delayID, delay); err != nil {
+					return err
+				}
+			}
 			if err := track.WriteRTP(packet); err != nil && !errors.Is(err, io.ErrClosedPipe) {
 				return err
 			}

@@ -12,6 +12,12 @@ import (
 )
 
 func TestAnswerPublishesForwardedUDPAndAcceptsICE(t *testing.T) {
+	for _, supported := range []bool{true, false} {
+		t.Run(strconv.FormatBool(supported), func(t *testing.T) { checkAnswer(t, supported) })
+	}
+}
+
+func checkAnswer(t *testing.T, supported bool) {
 	socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +38,16 @@ func TestAnswerPublishesForwardedUDPAndAcceptsICE(t *testing.T) {
 	settings := webrtc.SettingEngine{}
 	settings.SetIncludeLoopbackCandidate(true)
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
-	client := webrtc.NewAPI(webrtc.WithSettingEngine(settings))
+	media := &webrtc.MediaEngine{}
+	if err := media.RegisterDefaultCodecs(); err != nil {
+		t.Fatal(err)
+	}
+	if supported {
+		if err := media.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: playoutURI}, webrtc.RTPCodecTypeVideo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := webrtc.NewAPI(webrtc.WithSettingEngine(settings), webrtc.WithMediaEngine(media))
 	viewer, err := client.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +91,9 @@ func TestAnswerPublishesForwardedUDPAndAcceptsICE(t *testing.T) {
 	answer, err := gatherAnswer(ctx, publisher, track, viewer.LocalDescription().SDP)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if (playoutID(publisher) != 0) != supported || strings.Contains(answer.SDP, playoutURI) != supported {
+		t.Fatalf("unexpected playout hint negotiation: id=%d", playoutID(publisher))
 	}
 	for _, ip := range []string{"192.0.2.10", "198.51.100.20", "127.0.0.1"} {
 		if !strings.Contains(answer.SDP, " "+ip+" "+strconv.Itoa(port)+" typ host") {
