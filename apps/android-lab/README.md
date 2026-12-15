@@ -1,6 +1,6 @@
 # Android Lab
 
-Docker-Android の Android 14 を常駐させる。チームは `https://android.youkan.uk` で端末を予約してブラウザから操作する。GitHub Actions は APK を送ってジョブを登録すると終了し、端末の初期化・インストール・起動はクラスタ側で実行する。
+Docker-Android の Android 14 を常駐させる。チームは `https://android.youkan.uk` で端末を予約してブラウザから操作する。GitHub Actions で APK をビルドし、端末の初期化・インストール・起動はクラスタ側で実行する。
 
 配置先は KVM を持つ `k3s-worker-1`。Android の仮想 CPU は 2 コア。描画とブラウザへの画面転送を含むコンテナには CPU 上限 3 コア・メモリ上限 8 GiB、ジョブと APK 用に PVC 20 GiB を割り当てる。AVD はコンテナ内に作るため、ノードのイメージ・AVD 用にもディスク空き容量が必要。
 
@@ -10,7 +10,7 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 1. `k3s-worker-1` のルートディスクは 128 GiB に拡張済み。`/dev/kvm` と CPU の `vmx` を使う。
 2. このリポジトリの `Android Lab image` ワークフローでイメージをビルドし、GHCR の `home-manifests/android-lab` をクラスタが取得できるようにする。非公開パッケージには読み取り用の image pull secret を設定する。
-3. Cloudflare Access の `android.youkan.uk` 用アプリで、開発チームの GitHub 組織を対象とする Allow と、CI 専用サービストークンを対象とする Service Auth を設定する。
+3. Cloudflare Access の `android.youkan.uk` 用アプリで、開発チームの GitHub 組織を対象とする Allow を設定する。CI から直接アップロードする場合のみ、CI 専用サービストークンを対象とする Service Auth も設定する。
 4. アプリを作り直した場合は `apps/android-lab-public/kustomization.yaml` のチーム URL と AUD を更新する。Android Lab は署名付き JWT からメールアドレスを取得し、チームと対象アプリを照合する。
 5. `argocd-apps/android-lab.yaml` を同期する。既存の Sealed Secrets が `android-lab-secrets` を作る。アプリ更新は Argo CD Image Updater が `sha-<commit>` を追う。
 

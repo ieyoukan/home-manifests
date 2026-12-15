@@ -27,6 +27,8 @@ patches:
             containers:
               - name: android
                 env:
+                  - name: CAMEREON_PREVIEWS
+                    value: "1"
                   - name: WEBRTC_PORT
                     value: "30960"
                   - name: WEBRTC_NODE_IP
