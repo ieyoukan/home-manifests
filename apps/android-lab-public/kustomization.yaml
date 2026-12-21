@@ -22,11 +22,21 @@ patches:
       spec:
         template:
           spec:
+            runtimeClassName: nvidia
             securityContext:
               supplementalGroups: [44]
             containers:
               - name: android
+                resources:
+                  limits:
+                    nvidia.com/gpu: "1"
                 env:
+                  - name: LAB_NVIDIA_XORG
+                    value: "1"
+                  - name: EMULATOR_GPU
+                    value: host
+                  - name: NVIDIA_DRIVER_CAPABILITIES
+                    value: graphics,display,utility,compute
                   - name: CAMEREON_PREVIEWS
                     value: "1"
                   - name: WEBRTC_PORT

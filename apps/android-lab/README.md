@@ -10,7 +10,7 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 1. `k3s-worker-1` のルートディスクは 128 GiB に拡張済み。`/dev/kvm` と CPU の `vmx` を使う。
 2. このリポジトリの `Android Lab image` ワークフローでイメージをビルドし、GHCR の `home-manifests/android-lab` をクラスタが取得できるようにする。非公開パッケージには読み取り用の image pull secret を設定する。
-3. Cloudflare Access の `android.youkan.uk` 用アプリで、開発チームの GitHub 組織を対象とする Allow を設定する。CI から直接アップロードする場合のみ、CI 専用サービストークンを対象とする Service Auth も設定する。
+3. Cloudflare Access の `android.youkan.uk` 用アプリでは GitHub をログイン方法にし、Allow の Include に GitHub organization `camereon-dev` を指定する。組織全員を対象にするので Team は空欄にする。GitHub の組織で OAuth アプリに制限がある場合は管理者に承認を依頼する。CI から直接アップロードする場合のみ、CI 専用サービストークンを対象とする Service Auth も設定する。
 4. アプリを作り直した場合は `apps/android-lab-public/kustomization.yaml` のチーム URL と AUD を更新する。Android Lab は署名付き JWT からメールアドレスを取得し、チームと対象アプリを照合する。
 5. `argocd-apps/android-lab.yaml` を同期する。既存の Sealed Secrets が `android-lab-secrets` を作る。アプリ更新は Argo CD Image Updater が `sha-<commit>` を追う。
 
@@ -19,6 +19,15 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 公開構成では WebRTC の暗号化された映像と操作に UDP 30960 を使う。ルーターは `30960/UDP` を `k3s-worker-1` の `192.168.0.23:30960` に転送する。`WEBRTC_PUBLIC_HOST=auto` は起動時に外向きの IPv4 アドレスを取得する。固定 IP または DNS only の DDNS ホスト名も指定できる。ブラウザの接続開始は Cloudflare Access と予約者の照合を経由し、予約終了と端末の初期化で接続を閉じる。
 
 `android-lab.env` に CI 用の `DEPLOY_TOKEN` がある。このファイルは Git の無視対象。対応する SealedSecret は `android-lab-secrets.enc.yaml`。
+
+## 公開環境の GPU 描画
+
+`k3s-worker-1` の GTX 1060 を 3D Scanner と共有する。`argocd-apps/nvidia-device-plugin.yaml` の timeSlicing で割り当てを 2 枠にする。VRAM の容量は 2 つの Pod で共用する。Android Lab は 1 枠を使い、Xorg の仮想画面で Android の OpenGL ES を描画する。WebRTC の VP8 エンコードは CPU で行う。
+
+- ワーカーには実行中の NVIDIA ドライバーと同じバージョンの `libnvidia-gl-580` と `xserver-xorg-video-nvidia-580` が必要。導入後は `sudo systemctl restart nvidia-cdi-refresh.service` で CDI 定義を再生成し、コンテナを作り直す。`nvidia_drv.so` と `libglxserver_nvidia.so` は NVIDIA ランタイムが渡す。
+- `image/xorg.conf` はこのワーカーの PCI バス `0000:00:10.0` を十進数の `PCI:0:16:0` で指定する。GPU を移動した場合は `nvidia-smi --query-gpu=pci.bus_id --format=csv` で確認する。Xorg の TCP 待ち受けと物理入力デバイスの自動追加は無効。
+- `kubectl -n android-lab exec deploy/android-lab -c android -- adb shell dumpsys SurfaceFlinger | grep GLES:` で GeForce が表示されるか確認する。動作確認には表示画面とタッチ操作も含める。
+- GPU を外す場合は公開用 kustomization から `runtimeClassName`、GPU の limit、`LAB_NVIDIA_XORG`、`EMULATOR_GPU`、`NVIDIA_DRIVER_CAPABILITIES` の上書きをまとめて取り除く。ベースの Xvfb と SwiftShader に戻る。
 
 ## チームで使う
 
