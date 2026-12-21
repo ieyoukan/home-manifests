@@ -13,6 +13,20 @@ spec:
       valuesObject:
         runtimeClassName: nvidia
         failOnInitError: true
+        # Android Lab と 3D Scanner で 1 枚を共有する。VRAM は分割されない。
+        config:
+          default: shared
+          map:
+            shared: |-
+              version: v1
+              flags:
+                migStrategy: none
+              sharing:
+                timeSlicing:
+                  failRequestsGreaterThanOne: true
+                  resources:
+                    - name: nvidia.com/gpu
+                      replicas: 2
         nodeSelector:
           kubernetes.io/hostname: k3s-worker-1
   destination:
