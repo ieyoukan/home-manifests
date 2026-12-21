@@ -39,6 +39,14 @@ config['program:control'] = {
     'stdout_logfile_maxbytes': '0',
     'redirect_stderr': 'true',
 }
+if os.getenv('LAB_NVIDIA_XORG') == '1':
+    # Keep the display local to the pod. Do not switch the worker's virtual terminal.
+    config['program:d_screen'].update({
+        'command': ('sudo -n /usr/lib/xorg/Xorg :0 -config /etc/X11/android-lab.conf '
+                    '-nolisten tcp -noreset -novtswitch -sharevts -logfile /tmp/Xorg.0.log'),
+        'stopasgroup': 'true',
+        'killasgroup': 'true',
+    })
 if os.getenv('WEBRTC_PORT'):
     config['program:webrtc'] = {
         'command': '/opt/android-lab/webrtc',

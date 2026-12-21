@@ -119,6 +119,9 @@ class Device:
             try:
                 if adb('shell', 'getprop', 'sys.boot_completed', timeout=10).strip() == '1':
                     adb('shell', 'cmd', 'package', 'list', 'packages', 'android', timeout=10)
+                    if os.getenv('LAB_NVIDIA_XORG') == '1':
+                        # Qt can restore a partially off-screen window after a device reset.
+                        run(['wmctrl', '-r', 'Android Emulator -', '-e', '0,100,100,-1,-1'], timeout=5)
                     return
             except (RuntimeError, subprocess.TimeoutExpired):
                 pass
