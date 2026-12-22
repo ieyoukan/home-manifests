@@ -1,0 +1,12 @@
+{
+  "application": "7517c094-59fa-4d1e-ba60-37c015eed505",
+  "domain": "android.youkan.uk",
+  "audience": "f253caddad18f9ffb307f45f9f3b28000f4461aea911066d4e47751532e1b154",
+  "policy": "77762516-5030-4303-a9ec-404b27ded4f5",
+  "github": {
+    "identity_provider_id": "63a9caf5-bebd-4460-b214-15afb3feaed4",
+    "id": "341785954",
+    "name": "camereon-dev"
+  },
+  "country": null
+}

@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: android-lab-access
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ieyoukan/home-manifests.git
+    targetRevision: main
+    path: apps/android-lab-access
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: android-lab-access
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -10,8 +10,8 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 1. `k3s-worker-1` のルートディスクは 128 GiB に拡張済み。`/dev/kvm` と CPU の `vmx` を使う。
 2. このリポジトリの `Android Lab image` ワークフローでイメージをビルドし、GHCR の `home-manifests/android-lab` をクラスタが取得できるようにする。非公開パッケージには読み取り用の image pull secret を設定する。
-3. Cloudflare Access の `android.youkan.uk` 用アプリでは GitHub をログイン方法にし、Allow の Include に GitHub organization `camereon-dev` を指定する。組織全員を対象にするので Team は空欄にする。GitHub の組織で OAuth アプリに制限がある場合は管理者に承認を依頼する。CI から直接アップロードする場合のみ、CI 専用サービストークンを対象とする Service Auth も設定する。
-4. アプリを作り直した場合は `apps/android-lab-public/kustomization.yaml` のチーム URL と AUD を更新する。Android Lab は署名付き JWT からメールアドレスを取得し、チームと対象アプリを照合する。
+3. Cloudflare Access の `android.youkan.uk` に専用の Allow ポリシーを設定する。Include は GitHub ログイン、Require は GitHub organization `camereon-dev` とし、Team は空欄にする。国による制限と設定の照合は [専用の Argo CD アプリ](../android-lab-access/README.md) で管理する。
+4. アプリを作り直した場合は `apps/android-lab-public/kustomization.yaml` のチーム URL と AUD、`apps/android-lab-access/policy.json` のアプリ ID、AUD、ポリシー ID を確認して更新する。Android Lab は署名付き JWT からメールアドレスを取得し、チームと対象アプリを照合する。
 5. `argocd-apps/android-lab.yaml` を同期する。既存の Sealed Secrets が `android-lab-secrets` を作る。アプリ更新は Argo CD Image Updater が `sha-<commit>` を追う。
 
 `apps/android-lab` はクラスタ内の構成。公開用の `apps/android-lab-public` は Cloudflare Tunnel の Ingress を追加する。NetworkPolicy は Tunnel の namespace からポート 8080 への接続を許可する。ADB・VNC のポートは Service に含めない。
@@ -31,6 +31,7 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 ## チームで使う
 
+- [Android Lab](https://android.youkan.uk) を開き、`camereon-dev` に所属する GitHub アカウントでログインする。特定のチームへの参加や個別のキーは不要。
 - 操作画面で「15分予約」を押すと WebRTC で端末が表示される。UDP が通らない回線では「VNC に切り替え」を使う。利用を続けるときは予約ボタンで延長する。
 - Camereon の初回起動でカメラの許可が表示されたら、画面で許可すると合成画像のプレビューを試せる。
 - 予約中の CI ジョブはキューで待つ。終了・期限切れでは既存 VNC 接続を閉じてから CI ジョブを処理する。CI ジョブが残っている間は新しい予約を待たせる。
@@ -46,7 +47,7 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 Camereon は PR に `android-lab` ラベルを付け、確認用 APK コメントの PR 専用リンクを開く。公開構成の `CAMEREON_PREVIEWS=1` で、Lab が約2分ごとに main 向けの直近100件の公開 PR を確認する。フォークを除外し、GitHub Actions が同じコミット向けに公開した `pr-番号` の APK と SHA-256 を照合して、合成画像とともに空き端末に配信する。ラベルが付いている間は新しいコミットも対象。ラベルを外すと次回以降の自動配信を止める。別の PR が起動中ならリンク先で「この PR を再配信」を押す。GitHub の API 制限などで同期に失敗した場合は5分後に再試行する。
 
-他のアプリから直接 APK を送る場合は、配信元の信頼できる環境に次の Secrets を設定する。
+Camereon の PR 配信には以下の Secrets は不要。他のアプリから直接 APK を送る場合は、CI 専用の Service Auth ポリシーが別途必要になる。現行の Access 同期処理はポリシーの追加を検知すると停止するため、先に照合条件を見直す。配信元の信頼できる環境に次の Secrets を設定する。
 
 | Secret | 値 |
 | --- | --- |
