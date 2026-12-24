@@ -4,6 +4,7 @@
 # - hermes:       Hermes の Discord gateway（設定が済むまで待つ）
 # - access-proxy: Cloudflare Access の JWT を検査して code-server に渡す（PVC は付けない）
 # tmux のソケットは共有の /run/devbox に置き、どのコンテナの端末からも同じセッションに入れる。
+# PID 名前空間を共有する（Hermes の gateway をコンテナをまたいで 1 つにするため。下の shareProcessNamespace）。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,6 +25,10 @@ spec:
       # AI に Kubernetes の権限を渡さない。
       automountServiceAccountToken: false
       enableServiceLinks: false
+      # Hermes は gateway を PID で見つけて引き継ぐ。PID 名前空間が別だと、workspace の hermes（Zed の
+      # `hermes acp` など）が hermes コンテナの gateway を見つけられず、2 つ目を起動しようとする。
+      # uid 1000 のコンテナどうしは互いのプロセスに触れる（もとから同じホームを共有している）。
+      shareProcessNamespace: true
       terminationGracePeriodSeconds: 30
       nodeSelector:
         # proxmox-data のボリュームは monaka の上の VM にしか付かない。server-3 は CPU が埋まっているので worker に置く。
@@ -50,7 +55,7 @@ spec:
         - name: workspace
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
           imagePullPolicy: Always
-          command: ["/usr/bin/tini", "--", "devbox-sshd"]
+          command: ["/usr/bin/tini", "-s", "--", "devbox-sshd"]
           ports:
             - name: ssh
               containerPort: 2222
@@ -88,7 +93,7 @@ spec:
         - name: code-server
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
           imagePullPolicy: Always
-          command: ["/usr/bin/tini", "--", "devbox-code-server"]
+          command: ["/usr/bin/tini", "-s", "--", "devbox-code-server"]
           env:
             - name: HOME
               value: /home/youkan
@@ -137,7 +142,7 @@ spec:
         - name: hermes
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
           imagePullPolicy: Always
-          command: ["/usr/bin/tini", "--", "devbox-hermes-gateway"]
+          command: ["/usr/bin/tini", "-s", "--", "devbox-hermes-gateway"]
           env:
             - name: HOME
               value: /home/youkan
@@ -174,7 +179,7 @@ spec:
         - name: access-proxy
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
           imagePullPolicy: Always
-          command: ["/usr/bin/tini", "--", "devbox-access-proxy"]
+          command: ["/usr/bin/tini", "-s", "--", "devbox-access-proxy"]
           envFrom:
             - configMapRef:
                 name: devbox-access
