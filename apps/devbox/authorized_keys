@@ -1,0 +1,2 @@
+# Zed などから devbox に入る公開鍵。1 行に 1 つ。スマホの鍵はホームの ~/.ssh/authorized_keys に足してもよい。
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFN3ek0HS0VdaB6IzUrxkKYvOdEG9ooHlmS6izPeWa1s mac

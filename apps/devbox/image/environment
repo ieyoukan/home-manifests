@@ -1,0 +1,4 @@
+PATH="/home/youkan/.local/bin:/home/youkan/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+NPM_CONFIG_PREFIX="/home/youkan/.local"
+TMUX_TMPDIR="/run/devbox"
+EDITOR="vim"

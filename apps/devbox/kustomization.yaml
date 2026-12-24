@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devbox
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+  - devbox-code-server.enc.yaml
+configMapGenerator:
+  - name: devbox-authorized-keys
+    files:
+      - authorized_keys
+images:
+  - name: ghcr.io/ieyoukan/home-manifests/devbox
+    newTag: latest

@@ -1,0 +1,45 @@
+# AI エージェントが動く Pod なので、家の LAN とクラスタの中へは出さない（DNS だけ許す）。
+# インターネット（GitHub、LLM の API、パッケージ、zed.dev）へは出られる。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: devbox
+spec:
+  podSelector:
+    matchLabels:
+      app: devbox
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # SSH は鍵だけ。NodePort からの接続は送信元がノードに変わるので、送信元は絞らない。
+    - ports:
+        - protocol: TCP
+          port: 2222
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflare-tunnel-ingress-controller
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16

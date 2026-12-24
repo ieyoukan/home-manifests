@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devbox-code
+spec:
+  ingressClassName: cloudflare
+  rules:
+    - host: code.youkan.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: devbox-code
+                port:
+                  number: 8080

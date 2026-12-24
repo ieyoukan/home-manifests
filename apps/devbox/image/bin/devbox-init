@@ -1,0 +1,26 @@
+#!/bin/bash
+# initContainer（root）。PVC を /data に付けて、ホームと sshd のホスト鍵の置き場を用意する。
+# 既にあるものは変えない。ホームの中身は初回だけ /etc/skel から作る。
+set -euo pipefail
+
+DATA=${DEVBOX_DATA:-/data}
+DEV_UID=1000
+DEV_GID=1000
+
+install -d -o 0 -g 0 -m 0700 "$DATA/ssh-host-keys"
+if [ ! -s "$DATA/ssh-host-keys/ssh_host_ed25519_key" ]; then
+  ssh-keygen -q -t ed25519 -N '' -C devbox -f "$DATA/ssh-host-keys/ssh_host_ed25519_key"
+  echo "devbox-init: created the SSH host key"
+fi
+
+if [ ! -d "$DATA/home" ]; then
+  install -d -o "$DEV_UID" -g "$DEV_GID" -m 0755 "$DATA/home"
+  cp -rT /etc/skel "$DATA/home"
+  install -d -m 0700 "$DATA/home/.ssh"
+  chown -R "$DEV_UID:$DEV_GID" "$DATA/home"
+  echo "devbox-init: created the home directory"
+fi
+
+# sshd の StrictModes はホームがグループや他人から書けると拒否する。
+chown "$DEV_UID:$DEV_GID" "$DATA/home"
+chmod go-w "$DATA/home"
