@@ -1,6 +1,7 @@
 #!/bin/bash
 # Workspace のメインコンテナ（root）。Zed Remote と SSH の入口。
-# SSH で始めた tmux は PID 1（tini）の子として残るので、接続を切っても作業が続く。
+# SSH で始めた tmux は tini（`-s` で subreaper にしている。PID 1 は Pod の pause）の子として残るので、
+# 接続を切っても作業が続く。
 set -euo pipefail
 mkdir -p /run/sshd
 exec /usr/sbin/sshd -D -e

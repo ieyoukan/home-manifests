@@ -18,6 +18,7 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 - イメージに入れるのは Git・Go・Node.js・gh・code-server・tmux などのシステムのツールだけ。版と sha256 は `image/Dockerfile` に書く。
 - Claude Code・Codex・Hermes はホームに入れる（`devbox-setup`）。ログイン、自動更新、Hermes の記憶・スキル・セッション（`~/.hermes`）は PVC に残る。
 - tmux のソケットは Pod 内の共有ディレクトリ `/run/devbox` にある。SSH で始めた tmux のセッションに、code-server の端末から `tmux attach` で入れる。
+- Pod の PID 名前空間を共有している（`shareProcessNamespace`）。Hermes は gateway を PID で見つけて引き継ぐので、名前空間が別だと workspace の `hermes` が hermes コンテナの gateway を見つけられない（「動いていない」と判定して 2 つ目を起動しようとする）。PID 1 は Pod の pause なので、各コンテナの tini は `-s`（subreaper）で動かす。
 - コンテナの中で `sudo apt install` したものは再起動で消える。残したいものは `image/Dockerfile` に足す。
 - 置き場所は `k3s-worker-1` に固定している（proxmox-data のボリュームは monaka 上の VM にしか付かない。k3s-server-3 は CPU が埋まっている）。
 
@@ -27,6 +28,7 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 - NetworkPolicy で、外向きの通信は DNS とインターネットだけを許す。家の LAN（192.168.0.0/16）とクラスタの中（10.0.0.0/8）へは出られない。必要になったら `networkpolicy.yaml` で宛先を足す。
 - code-server は 3 段で守る。Cloudflare Access のログイン、access-proxy による Access の JWT の検査（チームの鍵の署名、`ACCESS_AUD`、期限、許可したメール）、code-server のパスワード。Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストは access-proxy が 403 で拒否する。`ACCESS_AUD` が空のあいだは、すべてのリクエストを 503 で拒否する。
 - `gh auth login` には、必要なリポジトリだけに絞った fine-grained token を使う。本番の管理者権限を持つトークンを置かない。
+- PID 名前空間を共有しているので、uid 1000 のコンテナ（workspace、code-server、hermes）は互いのプロセスに触れる。たとえば workspace の AI は code-server の環境変数（`PASSWORD`）を読める。もとから同じホームを共有し、code-server の拡張機能として自分のコードを動かせるので、増える権限は小さい。uid の違う access-proxy（65534）と sshd（root）には触れない。
 
 ## 初回セットアップ
 
@@ -65,27 +67,42 @@ gh auth login     # fine-grained token を推奨
 2. devbox の中で `hermes gateway setup` を実行し、Discord を選んで Bot のトークンと自分のユーザー ID（許可するユーザー）を入れる。`~/.hermes/.env` に `DISCORD_BOT_TOKEN` と `DISCORD_ALLOWED_USERS` が書かれる。
 3. 30 秒以内に `hermes` コンテナが gateway を起動する。`kubectl -n devbox logs deploy/devbox -c hermes` で確認する。
 
-`DISCORD_ALLOWED_USERS` を空にしない（空なら全員を拒否する。`GATEWAY_ALLOW_ALL_USERS=true` にしない）。gateway はコンテナが動かすので、SSH の中で `hermes gateway` を起動しない（同じ `~/.hermes` で 2 つ動かすと壊れる）。
+`DISCORD_ALLOWED_USERS` を空にしない（空なら全員を拒否する。`GATEWAY_ALLOW_ALL_USERS=true` にしない）。
+
+gateway は 1 つの `~/.hermes` に 1 つだけ動く。
+
+- Zed の `hermes acp` や SSH の中の `hermes` は、gateway が見つからなければ workspace コンテナの中に gateway を自動で起動する（`gateway run --idle-exit`）。それに接続しているものも仕事もなくなって 10 分たつと止まる。
+- hermes コンテナは `gateway run --replace` で起動するので、自動で起動した gateway が残っていても止めて引き継ぐ。
+- hermes コンテナの gateway が動いているあいだは、Zed や SSH の `hermes` はそれに接続する。
+- SSH の中で `hermes gateway run` を手で起動しない。止まらない gateway が workspace コンテナに残る。
 
 ### 4. Zed Remote
 
-Zed の「Open Remote Project」（`ctrl-cmd-shift-o`）で `devbox` を選ぶ。Zed は `~/.ssh/config` の `ProxyJump` をそのまま使う。リモートサーバーの本体は devbox が zed.dev から取得する。
+Zed の「Open Remote Project」（`ctrl-cmd-shift-o`）で `devbox` を選ぶか、`zed ssh://devbox/home/youkan` で開く。
 
-Hermes を Zed の外部エージェントとして使う場合は、Zed の設定に次を足す。リモートの PATH で見つからない場合は `command` を `/home/youkan/.local/bin/hermes` にする。
+- Zed は `~/.ssh/config` の `ProxyJump` をそのまま使う。anko には `cloudflared access ssh` で入るので、家の外からもつながる。
+- リモートサーバーの本体（`~/.zed_server/`）は devbox が zed.dev から取得する。
 
-```json
-{
-  "agent_servers": {
-    "hermes-agent": {
-      "type": "custom",
-      "command": "hermes",
-      "args": ["acp"]
-    }
-  }
+Mac の Zed の設定（`~/.config/zed/settings.json`）に次を足すと、リモートの一覧に devbox が出る。
+
+```jsonc
+"ssh_connections": [
+  { "host": "devbox", "nickname": "devbox", "projects": [{ "paths": ["/home/youkan"] }] }
+],
+```
+
+リモートのプロジェクトで使う外部エージェントは、devbox の上で動く。Zed 1.33 で確かめた。Zed の文書にはこのことが書かれていない。
+
+- **レジストリのエージェント（Claude Agent など）**: Zed が devbox の `~/.local/share/zed/external_agents/` に入れて、devbox で起動する。devbox のホームの設定とログインを使うので、ログインは devbox で済ませる（「2. AI にログインする」）。
+- **Hermes**: カスタムエージェントとして足す。`command` には devbox の上のパスを絶対パスで書く。Mac には hermes がないので、このエージェントは devbox のプロジェクトでだけ使える。
+
+```jsonc
+"agent_servers": {
+  "Hermes (devbox)": { "type": "custom", "command": "/home/youkan/.local/bin/hermes", "args": ["acp"] }
 }
 ```
 
-Zed の外部エージェントがリモートのホストで動くか、Mac で動くかは Zed の文書に書かれていない（未検証事項）。Mac 側で動く場合は、devbox の SSH の中で `claude` や `hermes` を tmux で動かす。
+`hermes acp` が使う gateway のことは「3. Discord から Hermes に頼めるようにする」に書いた。
 
 ### 5. スマホから code-server を使う
 
