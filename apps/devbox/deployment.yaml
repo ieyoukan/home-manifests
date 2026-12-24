@@ -77,8 +77,10 @@ spec:
               subPath: ssh-host-keys
               mountPath: /etc/ssh/keys
               readOnly: true
+            # ConfigMap のボリュームの直下は 0777 で、sshd の StrictModes が拒否する。ファイルだけを付ける。
             - name: authorized-keys
-              mountPath: /etc/devbox
+              subPath: authorized_keys
+              mountPath: /etc/devbox/authorized_keys
               readOnly: true
             - name: run
               mountPath: /run/devbox
@@ -132,9 +134,6 @@ spec:
               subPath: ssh-host-keys
               mountPath: /etc/ssh/keys
               readOnly: true
-            - name: authorized-keys
-              mountPath: /etc/devbox
-              readOnly: true
             - name: run
               mountPath: /run/devbox
         - name: hermes
@@ -169,9 +168,6 @@ spec:
             - name: data
               subPath: ssh-host-keys
               mountPath: /etc/ssh/keys
-              readOnly: true
-            - name: authorized-keys
-              mountPath: /etc/devbox
               readOnly: true
             - name: run
               mountPath: /run/devbox
