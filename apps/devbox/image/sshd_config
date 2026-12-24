@@ -1,0 +1,20 @@
+# Workspace の sshd。鍵だけで youkan にログインさせる。
+# 鍵は ConfigMap（/etc/devbox/authorized_keys）と、ホームの ~/.ssh/authorized_keys（スマホなどを足す場所）。
+Port 2222
+HostKey /etc/ssh/keys/ssh_host_ed25519_key
+PidFile /run/sshd.pid
+AuthorizedKeysFile /etc/devbox/authorized_keys .ssh/authorized_keys
+AllowUsers youkan
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+UsePAM yes
+# Zed のポート転送や dev サーバーの確認に使う。
+AllowTcpForwarding yes
+AllowAgentForwarding yes
+X11Forwarding no
+PrintMotd no
+ClientAliveInterval 60
+ClientAliveCountMax 5
+AcceptEnv LANG LC_* COLORTERM TERM_PROGRAM

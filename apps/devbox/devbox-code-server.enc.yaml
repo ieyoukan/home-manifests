@@ -1,0 +1,13 @@
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: devbox-code-server
+  namespace: devbox
+spec:
+  encryptedData:
+    PASSWORD: AgCRDQ8rwrc16VtiHtpqHYoGNb1PV2b6zkf3OTPisoBxwvOCuui/YeN062hu3SlBKIF45kJ5ZIeLSUI6LFbbUZcM34YSqDd20JGKpQVmdYMIUGXdnyXPwLXjaXi/CmWZv0NMofu+WNJ6PuqM878wjPio/BvbEubc/PzSo97RS6YGq9X+Bj09T28BFDc0WTVLm2JMBfuUI8JaOst/yw/ahJwSfEzCvOwyOSlDZ5veNN8lcZgpRnyDgu7MGvkKdUoD/YPWAwfQZ7MBNOjNrIjIsh6DCvSbytli4xZ0g/PHJ3Sax33Igfb0pGxUnq+inEidu25T0fwSBGCt1s2rzx74UvBX9cYQg77ActTUAoisMz8SPoSwEq8slyYUYeAS4CpS+aBSoWgRfc994TONlvd3yJpQ47JIaclmQorsJG+XABh8vUNau3/ELrhx3PFIk2pNwRSQmP2eIaSH1w9TF1ADFaleCdmqED1ippNLk4NCmJXuyFKHLmJS6XyfZdeh7Cy4UvA9LoreTHl1zJB89P+c/bVoX3Xa4Qo8x5Vp+0UW28xKsiJp2BYG9p8HPNiimqAXMvptyM5RRvHyz8Dy03l0NBi2BMZ/9hbSYp+jZExbZ2krsQvro54IwZliQJ1tBZyGtdRt8QR/i7+tP79Rj3IK5bChoSPThSBa841ffW6tQTfKphke944agzoZp/FB+DQS9jX6twWIOIXntSI5b3JPpBAQRtvcR6UTDwyeX5nZMtQP+Q==
+  template:
+    metadata:
+      name: devbox-code-server
+      namespace: devbox

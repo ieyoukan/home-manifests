@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devbox
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ieyoukan/home-manifests.git
+    targetRevision: main
+    # code-server を公開するときは apps/devbox-public にする（先に Cloudflare Access のアプリを作る）。
+    path: apps/devbox
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devbox
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

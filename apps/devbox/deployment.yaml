@@ -1,0 +1,187 @@
+# 開発用 Workspace。同じイメージの 3 コンテナが 1 つの PVC（ホーム）を共有する。
+# - workspace:   sshd（Zed Remote、SSH、tmux）。AI の CLI もここで動かす
+# - code-server: スマホなどのブラウザから編集する
+# - hermes:      Hermes の Discord gateway（設定が済むまで待つ）
+# tmux のソケットは共有の /run/devbox に置き、どのコンテナの端末からも同じセッションに入れる。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devbox
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: devbox
+  template:
+    metadata:
+      labels:
+        app: devbox
+    spec:
+      hostname: devbox
+      # AI に Kubernetes の権限を渡さない。
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        # proxmox-data のボリュームは monaka の上の VM にしか付かない。server-3 は CPU が埋まっているので worker に置く。
+        kubernetes.io/hostname: k3s-worker-1
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init
+          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
+          imagePullPolicy: Always
+          command: ["devbox-init"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: workspace
+          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
+          imagePullPolicy: Always
+          command: ["/usr/bin/tini", "--", "devbox-sshd"]
+          ports:
+            - name: ssh
+              containerPort: 2222
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 5Gi
+          readinessProbe:
+            tcpSocket:
+              port: 2222
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 2222
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          volumeMounts:
+            - name: data
+              subPath: home
+              mountPath: /home/youkan
+            - name: data
+              subPath: ssh-host-keys
+              mountPath: /etc/ssh/keys
+              readOnly: true
+            - name: authorized-keys
+              mountPath: /etc/devbox
+              readOnly: true
+            - name: run
+              mountPath: /run/devbox
+        - name: code-server
+          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
+          imagePullPolicy: Always
+          command: ["/usr/bin/tini", "--", "devbox-code-server"]
+          env:
+            - name: HOME
+              value: /home/youkan
+            - name: USER
+              value: youkan
+            - name: SHELL
+              value: /bin/bash
+          envFrom:
+            - secretRef:
+                name: devbox-code-server
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          volumeMounts:
+            - name: data
+              subPath: home
+              mountPath: /home/youkan
+            - name: data
+              subPath: ssh-host-keys
+              mountPath: /etc/ssh/keys
+              readOnly: true
+            - name: authorized-keys
+              mountPath: /etc/devbox
+              readOnly: true
+            - name: run
+              mountPath: /run/devbox
+        - name: hermes
+          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
+          imagePullPolicy: Always
+          command: ["/usr/bin/tini", "--", "devbox-hermes-gateway"]
+          env:
+            - name: HOME
+              value: /home/youkan
+            - name: USER
+              value: youkan
+            - name: SHELL
+              value: /bin/bash
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          volumeMounts:
+            - name: data
+              subPath: home
+              mountPath: /home/youkan
+            - name: data
+              subPath: ssh-host-keys
+              mountPath: /etc/ssh/keys
+              readOnly: true
+            - name: authorized-keys
+              mountPath: /etc/devbox
+              readOnly: true
+            - name: run
+              mountPath: /run/devbox
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: devbox-data
+        - name: authorized-keys
+          configMap:
+            name: devbox-authorized-keys
+            defaultMode: 0444
+        - name: run
+          emptyDir: {}

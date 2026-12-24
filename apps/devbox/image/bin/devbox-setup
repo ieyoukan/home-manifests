@@ -1,0 +1,37 @@
+#!/bin/bash
+# AI の CLI をホーム（PVC）に入れる。入っているものは飛ばす。SSH で youkan として一度だけ実行する。
+#   Claude Code: 公式のネイティブインストーラー（~/.local/bin/claude、自動更新）
+#   Codex:       npm の @openai/codex（NPM_CONFIG_PREFIX=~/.local）
+#   Hermes:      NousResearch/hermes-agent の install.sh（~/.hermes、stable チャネル）
+# ログイン（claude の /login、codex login、hermes model / hermes gateway setup）は自分で行う。
+set -euo pipefail
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "devbox-setup: run this as youkan, not root" >&2
+  exit 1
+fi
+export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME/.local/bin"
+
+if ! command -v claude >/dev/null 2>&1; then
+  echo "==> Claude Code"
+  curl -fsSL https://claude.ai/install.sh | bash
+fi
+
+if ! command -v codex >/dev/null 2>&1; then
+  echo "==> Codex"
+  npm install -g @openai/codex
+fi
+
+if ! command -v hermes >/dev/null 2>&1; then
+  echo "==> Hermes Agent"
+  # ブラウザと computer-use は使わない。gateway はコンテナ（devbox-hermes-gateway）が動かす。
+  curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh |
+    bash -s -- --non-interactive --skip-browser --skip-computer-use --no-gateway-service
+fi
+
+echo
+echo "Installed:"
+for c in claude codex hermes; do
+  printf '  %-7s %s\n' "$c" "$(command -v "$c" || echo missing)"
+done

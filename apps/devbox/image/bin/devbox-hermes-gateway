@@ -1,0 +1,20 @@
+#!/bin/bash
+# Hermes のメッセージング gateway（uid 1000）。Discord から作業を頼む入口。
+# Hermes の導入（devbox-setup）と Discord の設定（hermes gateway setup）が済むまでは待つだけ。
+# 同じ HERMES_HOME で gateway を 2 つ動かさない（SSH の中で `hermes gateway` を起動しない）。
+set -u
+HERMES_HOME=${HERMES_HOME:-$HOME/.hermes}
+HERMES=$HOME/.local/bin/hermes
+waiting=""
+
+while :; do
+  if [ -x "$HERMES" ] && grep -qs '^DISCORD_BOT_TOKEN=..*' "$HERMES_HOME/.env"; then
+    echo "devbox-hermes-gateway: starting the gateway"
+    exec "$HERMES" gateway run
+  fi
+  if [ -z "$waiting" ]; then
+    echo "devbox-hermes-gateway: waiting for $HERMES and DISCORD_BOT_TOKEN in $HERMES_HOME/.env"
+    waiting=1
+  fi
+  sleep 30
+done
