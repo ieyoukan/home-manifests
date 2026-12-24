@@ -1,12 +1,13 @@
 #!/bin/bash
-# code-server（uid 1000）。パスワードは Secret から PASSWORD で渡す。外への公開は Cloudflare Access の後ろだけ。
+# code-server（uid 1000）。パスワードは Secret から PASSWORD で渡す。
+# localhost だけで待ち受け、外からは devbox-access-proxy（Access の JWT を検査する）を通る。
 set -euo pipefail
 if [ -z "${PASSWORD:-}" ] && [ -z "${HASHED_PASSWORD:-}" ]; then
   echo "devbox-code-server: PASSWORD or HASHED_PASSWORD is required" >&2
   exit 1
 fi
 exec code-server \
-  --bind-addr 0.0.0.0:8080 \
+  --bind-addr 127.0.0.1:8080 \
   --auth password \
   --disable-telemetry \
   --disable-update-check \

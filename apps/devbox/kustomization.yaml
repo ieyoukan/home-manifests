@@ -12,6 +12,13 @@ configMapGenerator:
   - name: devbox-authorized-keys
     files:
       - authorized_keys
+  # code.youkan.uk の Access アプリ。AUD は Zero Trust の Access > Applications > 対象アプリの概要にある
+  # 「Application Audience (AUD) Tag」。空のあいだ access-proxy はすべてのリクエストを拒否する。
+  # 許可するメールは SealedSecret の devbox-access-emails（ACCESS_ALLOWED_EMAILS、カンマ区切り）に置く。
+  - name: devbox-access
+    literals:
+      - ACCESS_TEAM_DOMAIN=https://p-nasi.cloudflareaccess.com
+      - ACCESS_AUD=
 images:
   - name: ghcr.io/ieyoukan/home-manifests/devbox
     newTag: latest

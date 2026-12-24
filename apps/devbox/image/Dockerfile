@@ -32,6 +32,13 @@ RUN curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.g
  && tar -C /usr/local -xzf /tmp/go.tgz \
  && rm /tmp/go.tgz
 
+# code-server の前に置く Cloudflare Access の JWT の検査（標準ライブラリだけ。テストは CI の verify で実行）。
+COPY access-proxy /tmp/access-proxy
+RUN cd /tmp/access-proxy \
+ && CGO_ENABLED=0 GOTOOLCHAIN=local /usr/local/go/bin/go build -trimpath -ldflags='-s -w' -o /usr/local/bin/devbox-access-proxy . \
+ && /usr/local/go/bin/go clean -cache \
+ && rm -rf /tmp/access-proxy /root/go /root/.cache
+
 RUN curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
  && echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
  && mkdir /tmp/node \

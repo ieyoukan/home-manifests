@@ -19,6 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/devbox/image/access-proxy/go.mod
+      - run: go -C apps/devbox/image/access-proxy vet ./...
+      - run: go -C apps/devbox/image/access-proxy test -race ./...
       - run: bash -n apps/devbox/image/bin/*
       - run: kubectl kustomize apps/devbox > /tmp/devbox.yaml
       - run: kubectl kustomize apps/devbox-public > /tmp/devbox-public.yaml
@@ -48,6 +53,10 @@ jobs:
             code-server --version
             gh --version
             git --version
+            test -x /usr/local/bin/devbox-access-proxy
+            ACCESS_PROXY_LISTEN=127.0.0.1:18081 devbox-access-proxy &
+            sleep 1
+            test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18081/)" = 503
             tmux -V
             test "$(id -u youkan)" = 1000
             test ! -e /etc/ssh/ssh_host_ed25519_key

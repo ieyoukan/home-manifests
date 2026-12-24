@@ -20,7 +20,7 @@ spec:
               kubernetes.io/metadata.name: cloudflare-tunnel-ingress-controller
       ports:
         - protocol: TCP
-          port: 8080
+          port: 8081
   egress:
     - to:
         - namespaceSelector:

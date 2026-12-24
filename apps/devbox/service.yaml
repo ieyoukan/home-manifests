@@ -5,6 +5,8 @@ metadata:
   name: devbox-ssh
 spec:
   type: NodePort
+  # code-server などほかのコンテナが Ready でなくても SSH には入れるようにする。
+  publishNotReadyAddresses: true
   selector:
     app: devbox
   ports:
@@ -14,7 +16,7 @@ spec:
       targetPort: 2222
       nodePort: 30022
 ---
-# code-server。クラスタの中だけ。公開は devbox-public の Ingress（Cloudflare Access の後ろ）。
+# code-server（access-proxy 経由）。公開は devbox-public の Ingress（Cloudflare Access の後ろ）。
 apiVersion: v1
 kind: Service
 metadata:
@@ -26,4 +28,4 @@ spec:
     - name: http
       protocol: TCP
       port: 8080
-      targetPort: 8080
+      targetPort: access
