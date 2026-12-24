@@ -13,12 +13,12 @@ configMapGenerator:
     files:
       - authorized_keys
   # code.youkan.uk の Access アプリ。AUD は Zero Trust の Access > Applications > 対象アプリの概要にある
-  # 「Application Audience (AUD) Tag」。空のあいだ access-proxy はすべてのリクエストを拒否する。
+  # 「Application Audience (AUD) Tag」（アプリ名 code、ポリシー youkan-access）。空にすると access-proxy はすべてのリクエストを拒否する。
   # 許可するメールは SealedSecret の devbox-access-emails（ACCESS_ALLOWED_EMAILS、カンマ区切り）に置く。
   - name: devbox-access
     literals:
       - ACCESS_TEAM_DOMAIN=https://p-nasi.cloudflareaccess.com
-      - ACCESS_AUD=
+      - ACCESS_AUD=200ab4fc6e16e481b2ec6e2c0e9c2e7e4b425087bece6c4afe8ee646a50b6dcc
 images:
   - name: ghcr.io/ieyoukan/home-manifests/devbox
     newTag: latest
