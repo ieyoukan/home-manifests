@@ -6,13 +6,14 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 ## 構成
 
-同じイメージ（`ghcr.io/ieyoukan/home-manifests/devbox`、Ubuntu 24.04）の 3 コンテナが、1 つの PVC（`devbox-data`、proxmox-data、30Gi）をホーム `/home/youkan` として共有する。
+同じイメージ（`ghcr.io/ieyoukan/home-manifests/devbox`、Ubuntu 24.04）のコンテナが、1 つの PVC（`devbox-data`、proxmox-data、30Gi）をホーム `/home/youkan` として共有する（access-proxy には付けない）。
 
 | コンテナ | 役割 | 入口 |
 |---|---|---|
 | `workspace` | sshd（root、鍵認証だけ）。Zed Remote、SSH、tmux、Claude Code・Codex を動かす | NodePort `30022`（LAN）。外からは anko を経由する |
-| `code-server` | ブラウザ IDE（uid 1000、パスワード認証） | `devbox-code:8080`。公開は `devbox-public` の Ingress（`code.youkan.uk`） |
+| `code-server` | ブラウザ IDE（uid 1000、パスワード認証）。`127.0.0.1:8080` だけで待ち受ける | access-proxy から |
 | `hermes` | Hermes の Discord gateway（uid 1000）。設定が済むまで待つだけ | Discord |
+| `access-proxy` | Cloudflare Access の JWT を検査し、通ったものだけを code-server に渡す（uid 65534、読み取り専用） | `devbox-code:8080`（→ 8081）。公開は `devbox-public` の Ingress（`code.youkan.uk`） |
 
 - イメージに入れるのは Git・Go・Node.js・gh・code-server・tmux などのシステムのツールだけ。版と sha256 は `image/Dockerfile` に書く。
 - Claude Code・Codex・Hermes はホームに入れる（`devbox-setup`）。ログイン、自動更新、Hermes の記憶・スキル・セッション（`~/.hermes`）は PVC に残る。
@@ -24,7 +25,7 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 - ServiceAccount のトークンは渡さない（AI に Kubernetes の権限を渡さない）。
 - NetworkPolicy で、外向きの通信は DNS とインターネットだけを許す。家の LAN（192.168.0.0/16）とクラスタの中（10.0.0.0/8）へは出られない。必要になったら `networkpolicy.yaml` で宛先を足す。
-- code-server は Cloudflare Access と code-server のパスワードの 2 段で守る。Access のアプリを作る前に `devbox-public` を同期しない。
+- code-server は 3 段で守る。Cloudflare Access のログイン、access-proxy による Access の JWT の検査（チームの鍵の署名、`ACCESS_AUD`、期限、許可したメール）、code-server のパスワード。Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストは access-proxy が 403 で拒否する。`ACCESS_AUD` が空のあいだは、すべてのリクエストを 503 で拒否する。
 - `gh auth login` には、必要なリポジトリだけに絞った fine-grained token を使う。本番の管理者権限を持つトークンを置かない。
 
 ## 初回セットアップ
@@ -88,9 +89,23 @@ Zed の外部エージェントがリモートのホストで動くか、Mac で
 
 ### 5. スマホから code-server を使う
 
-1. Cloudflare Zero Trust の Access で、`code.youkan.uk` の Self-hosted アプリを作る。ポリシーは自分のメールアドレス（または GitHub アカウント）だけを Allow にする。
-2. `argocd-apps/devbox.yaml` の `path` を `apps/devbox-public` に変えて push する。cloudflare-tunnel-ingress-controller が DNS とトンネルの経路を作る。
-3. スマホで `https://code.youkan.uk` を開き、Access でログインしたあと code-server のパスワードを入れる。パスワードは Mac の `~/.config/devbox/code-server-password` にある。
+1. Cloudflare Zero Trust（チーム `p-nasi`）の Access で、`code.youkan.uk` の Self-hosted アプリを作る。ポリシーの Action は Allow（Bypass にしない）にし、Include に自分のメールアドレスだけを入れる。
+2. アプリの概要にある「Application Audience (AUD) Tag」を `kustomization.yaml` の `ACCESS_AUD` に書く（秘密ではない）。
+3. ログインに使うメールアドレスを SealedSecret にする（メールアドレスは公開リポジトリに置かない）。
+
+   ```sh
+   printf 'ACCESS_ALLOWED_EMAILS=%s\n' 'me@example.com' > devbox-access-emails.env
+   ./create-sealed-secret.sh --name devbox-access-emails --namespace devbox devbox-access-emails.env
+   mv devbox-access-emails.enc.yaml apps/devbox/
+   rm devbox-access-emails.env
+   ```
+
+   `kustomization.yaml` の `resources` に `devbox-access-emails.enc.yaml` を足す。
+4. `argocd-apps/devbox.yaml` の `path` を `apps/devbox-public` に変えて push する。cloudflare-tunnel-ingress-controller が DNS とトンネルの経路を作る。
+5. `curl -sI https://code.youkan.uk/` が `https://p-nasi.cloudflareaccess.com/cdn-cgi/access/login/code.youkan.uk?...` に 302 することを確かめる。`403 Forbidden` が返る場合は、Access を通らずに access-proxy に届いている（access-proxy が止めているが、Access の設定を直す）。
+6. スマホで `https://code.youkan.uk` を開き、Access でログインしたあと code-server のパスワードを入れる。パスワードは Mac の `~/.config/devbox/code-server-password` にある。
+
+access-proxy が拒否した理由はログに出る（トークンの値は出さない）。`kubectl --context k3s-1 -n devbox logs deploy/devbox -c access-proxy`
 
 ## パスワードの更新
 

@@ -1,7 +1,8 @@
-# 開発用 Workspace。同じイメージの 3 コンテナが 1 つの PVC（ホーム）を共有する。
-# - workspace:   sshd（Zed Remote、SSH、tmux）。AI の CLI もここで動かす
-# - code-server: スマホなどのブラウザから編集する
-# - hermes:      Hermes の Discord gateway（設定が済むまで待つ）
+# 開発用 Workspace。同じイメージのコンテナが 1 つの PVC（ホーム）を共有する。
+# - workspace:    sshd（Zed Remote、SSH、tmux）。AI の CLI もここで動かす
+# - code-server:  スマホなどのブラウザから編集する（127.0.0.1 だけで待ち受ける）
+# - hermes:       Hermes の Discord gateway（設定が済むまで待つ）
+# - access-proxy: Cloudflare Access の JWT を検査して code-server に渡す（PVC は付けない）
 # tmux のソケットは共有の /run/devbox に置き、どのコンテナの端末からも同じセッションに入れる。
 apiVersion: apps/v1
 kind: Deployment
@@ -98,9 +99,7 @@ spec:
           envFrom:
             - secretRef:
                 name: devbox-code-server
-          ports:
-            - name: http
-              containerPort: 8080
+          # 127.0.0.1:8080 だけで待ち受ける。Pod の外からは access-proxy を通る。
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -116,16 +115,15 @@ spec:
               cpu: "2"
               memory: 2Gi
           readinessProbe:
-            httpGet:
-              path: /healthz
-              port: 8080
+            exec:
+              command: ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
             periodSeconds: 10
           livenessProbe:
-            httpGet:
-              path: /healthz
-              port: 8080
+            exec:
+              command: ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
             initialDelaySeconds: 20
             periodSeconds: 30
+            timeoutSeconds: 5
           volumeMounts:
             - name: data
               subPath: home
@@ -171,6 +169,44 @@ spec:
               readOnly: true
             - name: run
               mountPath: /run/devbox
+        # Cloudflare Access の JWT（このアプリの AUD、許可したメール）を持つリクエストだけを code-server に渡す。
+        # Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストはここで拒否する。
+        - name: access-proxy
+          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
+          imagePullPolicy: Always
+          command: ["/usr/bin/tini", "--", "devbox-access-proxy"]
+          envFrom:
+            - configMapRef:
+                name: devbox-access
+          env:
+            - name: ACCESS_ALLOWED_EMAILS
+              valueFrom:
+                secretKeyRef:
+                  name: devbox-access-emails
+                  key: ACCESS_ALLOWED_EMAILS
+                  optional: true
+          ports:
+            - name: access
+              containerPort: 8081
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          readinessProbe:
+            tcpSocket:
+              port: 8081
+            periodSeconds: 10
       volumes:
         - name: data
           persistentVolumeClaim:
