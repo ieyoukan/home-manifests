@@ -8,8 +8,8 @@ spec:
   source:
     repoURL: https://github.com/ieyoukan/home-manifests.git
     targetRevision: main
-    # code-server を公開するときは apps/devbox-public にする（先に Cloudflare Access のアプリを作る）。
-    path: apps/devbox
+    # code-server を code.youkan.uk に公開する（Cloudflare Access の後ろ）。公開をやめるときは apps/devbox に戻す。
+    path: apps/devbox-public
   destination:
     server: https://kubernetes.default.svc
     namespace: devbox
