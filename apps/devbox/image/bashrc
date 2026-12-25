@@ -1,0 +1,47 @@
+# youkan の対話シェル（SSH・Zed・code-server の端末）の設定。/etc/bash.bashrc から読む。
+# ~/src/<リポジトリ> の中で打ったプロジェクトの道具を、自動で runner に回す（devbox-run）。
+#   対象: node・npm・npx・pnpm・pnpx・yarn・corepack・bun・bunx・deno・mise・go・python・python3・pip・pip3・make と、
+#         youkan にないコマンド（mise が runner に入れる道具など）。git・gh・claude・codex・kubectl などは youkan のまま。
+#   ~/src の外では、ふつうに動く（pnpm と mise は youkan にはないので動かない）。
+#   youkan のまま動かすときは `command node` のように打つ。止めるときは `export DEVBOX_AUTO_RUN=0`。
+#   環境変数（`FOO=1 pnpm build` の FOO）は runner に渡らない。`devbox-run env FOO=1 pnpm build` と打つ。
+# スクリプトや AI エージェント（非対話のシェル）には効かない。そちらは devbox-run を明示する。
+[ "${EUID:-}" = 1000 ] || return 0
+
+_DEVBOX_TOOLS="node npm npx pnpm pnpx yarn corepack bun bunx deno mise go python python3 pip pip3 make"
+
+_devbox_in_src() {
+  [ "${DEVBOX_AUTO_RUN:-1}" != 0 ] || return 1
+  case $PWD/ in
+    /home/youkan/src/?*) return 0 ;;
+  esac
+  return 1
+}
+
+_devbox_auto() {
+  if _devbox_in_src; then
+    devbox-run "$@"
+  elif [ "$1" = mise ]; then
+    echo "mise: runner だけが使える。~/src/<リポジトリ> の中で打つと runner で動く" >&2
+    return 126
+  else
+    command "$@"
+  fi
+}
+
+for _devbox_c in $_DEVBOX_TOOLS; do
+  eval "$_devbox_c() { _devbox_auto $_devbox_c \"\$@\"; }"
+done
+unset _devbox_c
+
+command_not_found_handle() {
+  if _devbox_in_src; then
+    devbox-run "$@"
+    return
+  fi
+  case " $_DEVBOX_TOOLS " in
+    *" $1 "*) echo "$1: youkan にはない。~/src/<リポジトリ> の中で打つと runner で動く（devbox-run $1）" >&2 ;;
+    *) echo "bash: $1: command not found" >&2 ;;
+  esac
+  return 127
+}

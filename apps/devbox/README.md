@@ -28,8 +28,8 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 ### 安全のための制限
 
-- ServiceAccount のトークンは渡さない（AI に Kubernetes の権限を渡さない）。
-- NetworkPolicy で、外向きの通信は DNS とインターネットだけを許す。家の LAN（192.168.0.0/16）とクラスタの中（10.0.0.0/8）へは出られない。必要になったら `networkpolicy.yaml` で宛先を足す。
+- kubectl は k3s を cluster-admin で操作できる（ユーザーが選んだ。[kubectl](#kubectl)）。ServiceAccount `devbox` のトークンは workspace コンテナにだけ付け、runner には付けない。
+- NetworkPolicy で、外向きの通信は DNS・k3s の API サーバー・インターネットだけを許す。家の LAN（192.168.0.0/16）とクラスタの中（10.0.0.0/8）へは出られない。必要になったら `networkpolicy.yaml` で宛先を足す。
 - code-server は 3 段で守る。Cloudflare Access のログイン、access-proxy による Access の JWT の検査（チームの鍵の署名、`ACCESS_AUD`、期限、許可したメール）、code-server のパスワード。Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストは access-proxy が 403 で拒否する。`ACCESS_AUD` が空のあいだは、すべてのリクエストを 503 で拒否する。
 - `gh auth login` には、必要なリポジトリだけに絞った fine-grained token を使う。本番の管理者権限を持つトークンを置かない。
 - Hermes の Webapp も 3 段で守る。Cloudflare Access のログイン、access-proxy-hermes による JWT の検査、Hermes のパスワード（`hermes webapp password`）。パスワードを決めるまで、Hermes は Webapp を出さない。
@@ -187,13 +187,23 @@ npm や pnpm の依存は、乗っ取られることがある（インストー�
 
 ```sh
 cd ~/src/<リポジトリ>
-devbox-run pnpm install        # runner で動かす（リポジトリの mise.toml のツールを mise が用意する）
+pnpm install                   # 端末で ~/src の中なら、自動で runner に回る（下の「自動で runner に回すもの」）
+devbox-run pnpm install        # 明示するとき（スクリプトや AI エージェントはこちら）。リポジトリの mise.toml のツールを mise が用意する
 devbox-run pnpm test
 devbox-run                     # runner のシェル（端末から）
 tmux new -s dev 'devbox-run pnpm dev'   # 長く動かすものは tmux の中で
 devbox-clone <owner/名前>      # 新しいリポジトリを ~/src に clone し、runner が使えるようにする
 devbox-run --reset             # runner を作り直す（動いているものを止め、runner のホームを空にする）
 ```
+
+**自動で runner に回すもの**
+
+youkan の端末（SSH・Zed・code-server。対話シェル）で `~/src/<リポジトリ>` の中にいるとき、次のコマンドは自動で `devbox-run` を通る（`/etc/devbox/bashrc`）。
+
+- node・npm・npx・pnpm・pnpx・yarn・corepack・bun・bunx・deno・mise・go・python・python3・pip・pip3・make
+- youkan にないコマンド（mise が runner に入れる道具など。打ち間違いも runner に回り、そこで「ない」と言われる）
+
+git・gh・claude・codex・kubectl などは youkan のまま動く。youkan のまま動かすときは `command node` のように打つ。止めるときは `export DEVBOX_AUTO_RUN=0`。環境変数（`FOO=1 pnpm build` の `FOO`）は runner に渡らないので、`devbox-run env FOO=1 pnpm build` と打つ。スクリプトや AI エージェント（非対話のシェル）には効かないので、そちらは `devbox-run` を明示する。
 
 **runner からできること・できないこと**
 
@@ -211,7 +221,7 @@ devbox-run --reset             # runner を作り直す（動いているもの�
 - runner コンテナは PVC のうち `home/src` だけを `/home/youkan/src` に付ける。パスは workspace と同じなので、`devbox-run` は今いるフォルダーのままコマンドを動かす。
 - `devbox-run` は、runner コンテナの sshd（runner で動く、`127.0.0.1:2223`）に鍵で入る。鍵は Pod の起動のたびに initContainer が作り直し、秘密鍵は youkan のホーム（`~/.ssh/devbox-runner`）に、公開鍵は runner にだけ置く。
 - runner のホーム（mise が入れた Node や pnpm、キャッシュ）は PVC の `runner-home` にあり、Pod を作り直すたびに initContainer が空にする。汚染されても次の起動で消える。
-- runner では、npm はインストールスクリプトを動かさず（`ignore-scripts`）、公開から 3 日たっていない版を入れない（`min-release-age`）。pnpm も公開から 3 日（`minimumReleaseAge`）たっていない版を入れず、以前より信頼の根拠が弱い版を拒む（`trustPolicy: no-downgrade`）。依存のインストールスクリプトは、pnpm 10 以降の既定で、許したものしか動かない。どうしても新しい版が要るときは、理由を確かめてから、そのコマンドだけで設定を外す（例: `devbox-run npm install <pkg> --min-release-age=0`）。
+- runner では、npm はインストールスクリプトを動かさず（`ignore-scripts`）、公開から 3 日たっていない版を入れない（`min-release-age`）。pnpm も公開から 3 日（`minimumReleaseAge`）たっていない版を入れず、以前より信頼の根拠（provenance など）が弱い版を拒む（`trustPolicy: no-downgrade`）。信頼の根拠を確かめるのは公開から 30 日以内の版だけ（`trustPolicyIgnoreAfter: 43200`）。乗っ取られた版はふつう数日で見つかって消されるので、それより古い版で止まらないようにした（例: 作者が手元から発行した chokidar@4.0.3）。依存のインストールスクリプトは、pnpm 10 以降の既定で、許したものしか動かない。どうしても新しい版が要るときは、理由を確かめてから、そのコマンドだけで設定を外す（例: `devbox-run npm install <pkg> --min-release-age=0`）。
 - `~/src` の権限は `devbox-src-fix` が整える（起動のたびに initContainer がすべてに実行し、`devbox-clone` も clone の直後に実行する）。作業ツリーは runner と youkan に ACL で読み書きを許し、`.git` は ACL を外して youkan だけが書けるようにする。`~/src` そのものには既定の ACL をつけないので、`devbox-clone` を使わずに clone したものは、直すまで runner から書けない。
 - runner は作業ツリーに書けるので、`.git` をすり替えて youkan の git に `core.fsmonitor` やフックを実行させることができてしまう。イメージの `/usr/local/bin/git` が `/usr/bin/git` の前にあり、youkan が `~/src` で git を使うときは、使われる `.git` が youkan だけのもの（持ち主が youkan、ACL がない、ほかの人が書けない）かを確かめる。だめなら「信頼できない .git」と言って止まる。
 - AI には `devbox-run` を使わせる。Hermes（`/etc/hermes/config.yaml`）・Claude Code（`/etc/claude-code/CLAUDE.md`、`managed-settings.json`）・Codex（`/etc/codex/config.toml`）に、決まりを書いた。Hermes と Claude Code では、npm・pnpm・node・make などを youkan のまま動かすと拒否される。いずれも root のファイルで、youkan からは変えられない。
@@ -249,7 +259,17 @@ runner の中で、devbox を狙って作られたものが動いたときは、
 - runner は作業ツリーのファイルを書き換えられる。乗っ取られた依存がソースコードに何かを足すと、`git diff` に出る。commit する前に差分を見る。
 - runner は作業ツリーの `.env` などを読める（dev サーバーに要るため）。リポジトリに置く秘密は、乗っ取られた依存に読まれる前提で、開発用のものだけにする。
 - runner から `127.0.0.1` の code-server と Hermes の Webapp に届く。それぞれのパスワードで守る。
+- youkan には cluster-admin の kubectl がある。runner から youkan に届かれると、クラスター全体（Secret を含む）に届く。
 - youkan のまま（`devbox-run` を通さずに）プロジェクトのコードを動かすと、この守りは効かない。Hermes と Claude Code の拒否は主なコマンドだけで、すべては防げない。
+
+## kubectl
+
+devbox の `kubectl` は、k3s を cluster-admin（クラスター全体の管理者）で操作できる（2026-12-26 にユーザーが選んだ）。context の名前は Mac と同じ `k3s-1`。
+
+- 仕組み: ServiceAccount `devbox`（`rbac.yaml`）を cluster-admin に結び、そのトークンを workspace コンテナにだけ付ける（`/var/run/secrets/kubernetes.io/serviceaccount`、1 時間ごとに入れ替わる）。`~/.kube/config` は、ないときだけ devbox-init が `/etc/devbox/kubectl-config.yaml` から作る。NetworkPolicy で k3s の API サーバー（192.168.0.20〜22:6443）にだけ出られる。
+- runner にはトークンを付けない。runner も同じネットワークにいるので API サーバーには届くが、トークンがないので何もできない。
+- AI エージェント（Claude Code・Codex・Hermes）も同じ権限で使える。指示（`/etc/claude-code/CLAUDE.md` など）で、変更は git → Argo CD で行い、削除・変更・Secret の表示は確かめてからにするよう伝えているが、止める仕組みではない。
+- 権限を狭めるときは `rbac.yaml` の `roleRef` を変える（例: 読むだけなら `view`）。やめるときは `rbac.yaml` を外し、Deployment の `kube-api` のボリュームと NetworkPolicy の API サーバーの宛先を消す。
 
 ## 汚染されたかもしれないとき
 
@@ -264,6 +284,7 @@ runner の中で、devbox を狙って作られたものが動いたときは、
 ホームを捨てて作り直す。
 
 1. 先にログインを無効にする。Claude（claude.ai の設定で、devbox のセッションを取り消す）、OpenAI（Codex）、GitHub（devbox のトークンを消す）、Hermes のモデルの鍵、Discord の Bot のトークン、Hermes の Webapp と code-server のパスワード。
+   kubectl のトークンは、ServiceAccount を作り直すと使えなくなる（`kubectl --context k3s-1 -n devbox delete serviceaccount devbox`。Argo CD が作り直す）。cluster-admin で何をされたかわからないので、クラスターの Secret（Cloudflare のトークンなど）も作り直しを考える。
 2. 残したい作業を、汚染されていないことを確かめてから push する（確かめられないものは捨てる）。
 3. 新しいホームで Pod を作り直す。PV は Retain なので、古いディスクは調べるために残る。
 

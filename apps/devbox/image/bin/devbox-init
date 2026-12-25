@@ -78,6 +78,14 @@ if home_dirs .config .config/zed .local .local/share .local/share/zed .local/sha
   fi
 fi
 
+# kubectl（ServiceAccount devbox のトークンを使う）。自分の設定ファイルがあるときは変えない。
+if home_dirs .kube; then
+  kc=$DATA/home/.kube/config
+  if [ ! -e "$kc" ] && [ ! -L "$kc" ]; then
+    install -m 0600 -o "$DEV_UID" -g "$DEV_GID" /etc/devbox/kubectl-config.yaml "$kc"
+  fi
+fi
+
 # code-server。タスクの自動実行を止め、信頼していないフォルダーは確かめずに制限モードで開く（信頼はブラウザーに残る）。
 if home_dirs .local .local/share .local/share/code-server .local/share/code-server/User; then
   python3 -I - "$DATA/home/.local/share/code-server/User/settings.json" "$DEV_UID" "$DEV_GID" <<'EOF' ||

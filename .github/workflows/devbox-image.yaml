@@ -70,6 +70,10 @@ jobs:
             jq -e ".node.path == \"/usr/local/bin/devbox-node\" and .languages.TypeScript.prettier.allowed == false" /etc/devbox/zed/settings.json
             test "$(stat -c %u /tmp/data/home/.local/share/zed/languages)" = 1000
             jq -e ".\"task.allowAutomaticTasks\" == \"off\"" /tmp/data/home/.local/share/code-server/User/settings.json
+            # kubectl。設定は ServiceAccount devbox のトークンを使う（Pod では workspace にだけ付く）。
+            kubectl version --client
+            test "$(stat -c "%u %a" /tmp/data/home/.kube/config)" = "1000 600"
+            test "$(kubectl --kubeconfig /tmp/data/home/.kube/config config current-context)" = k3s-1
             test "$(stat -c %u /tmp/data/home)" = 1000
             test -f /tmp/data/home/.bashrc
             install -d -m 0700 /etc/ssh/keys
@@ -132,6 +136,8 @@ jobs:
             test "$(yk devbox-run id -un)" = runner
             test "$(yk devbox-run printenv NPM_CONFIG_IGNORE_SCRIPTS)" = true
             test "$(yk devbox-run printenv NPM_CONFIG_MIN_RELEASE_AGE)" = 3
+            # pnpm は、公開から 30 日を過ぎた版の信頼の根拠を確かめない。
+            yk devbox-run grep -qx trust-policy-ignore-after=43200 /home/runner/.config/pnpm/rc
             # 作業ツリーは runner が書け、runner が作ったファイルを youkan も書ける。
             yk devbox-run sh -c "echo built > out.txt && chmod 644 out.txt"
             yk sh -c "echo edited >> out.txt"
@@ -177,6 +183,17 @@ jobs:
             yk python3 /test/lsp-client.py file:///tmp | tee /tmp/lsp.json
             jq -e ".result.uid == 1000" /tmp/lsp.json
             if yk python3 /test/lsp-client.py file:///home/youkan; then exit 1; fi
+            # youkan の対話シェルでは、~/src の中で打った node などが runner で動く。外と command では youkan のまま。
+            test "$(yk bash -ic "cd /home/youkan/src/demo && node -e \"console.log(process.getuid())\"" 2>/dev/null)" = 1001
+            test "$(yk bash -ic "cd /tmp && node -e \"console.log(process.getuid())\"" 2>/dev/null)" = 1000
+            test "$(yk bash -ic "cd /home/youkan/src/demo && command node -e \"console.log(process.getuid())\"" 2>/dev/null)" = 1000
+            test "$(yk bash -ic "cd /home/youkan/src/demo && DEVBOX_AUTO_RUN=0 node -e \"console.log(process.getuid())\"" 2>/dev/null)" = 1000
+            # youkan には使えない mise も、~/src の中なら runner で動く。外では案内を出す。
+            yk bash -ic "cd /home/youkan/src/demo && mise --version" 2>/dev/null | grep -q "^2026"
+            yk bash -ic "cd /tmp && mise --version" 2>&1 | grep -q "runner だけが使える"
+            yk bash -ic "cd /tmp && pnpm install" 2>&1 | grep -q "runner で動く"
+            # 非対話のシェル（スクリプトや AI エージェント）には効かない。
+            test "$(yk bash -c "cd /home/youkan/src/demo && node -e \"console.log(process.getuid())\"")" = 1000
           '
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

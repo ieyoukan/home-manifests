@@ -13,15 +13,19 @@ rm -f /tmp/devbox-runner/ssh_host_ed25519_key /tmp/devbox-runner/ssh_host_ed2551
 ssh-keygen -q -t ed25519 -N '' -C devbox-runner -f /tmp/devbox-runner/ssh_host_ed25519_key
 
 # pnpm の設定。公開から 3 日（4320 分）たっていない版を入れず、以前より信頼の根拠（provenance など）が弱い版を拒む。
+# 信頼の根拠を確かめるのは、公開から 30 日（43200 分）以内の版だけ。乗っ取られた版はふつう数日で見つかって消されるので、
+# それより古い版は確かめない（作者が手元から発行しただけの古い版で止まらないため。例: chokidar@4.0.3）。
 # 依存のインストールスクリプトは、pnpm 10 以降の既定で許したものしか動かない。pnpm の版で読む場所が違うので両方に書く。
 install -d -m 0700 "$HOME/.config" "$HOME/.config/pnpm"
 cat > "$HOME/.config/pnpm/rc" <<'EOF'
 minimum-release-age=4320
 trust-policy=no-downgrade
+trust-policy-ignore-after=43200
 EOF
 cat > "$HOME/.config/pnpm/config.yaml" <<'EOF'
 minimumReleaseAge: 4320
 trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 43200
 EOF
 
 # runner の git は、持ち主が youkan のリポジトリも読む（ビルドが git rev-parse などを使う）。.git には書けない。

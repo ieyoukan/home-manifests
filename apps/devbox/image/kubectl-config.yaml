@@ -1,0 +1,21 @@
+# devbox の kubectl の設定。devbox-init が ~/.kube/config にないときだけ写す（自分で書き換えてよい）。
+# workspace コンテナにだけ付く ServiceAccount devbox のトークンを使う（cluster-admin。apps/devbox/rbac.yaml）。
+# context の名前は Mac と同じ k3s-1。
+apiVersion: v1
+kind: Config
+clusters:
+  - name: k3s-1
+    cluster:
+      server: https://kubernetes.default.svc
+      certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+users:
+  - name: devbox
+    user:
+      tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+contexts:
+  - name: k3s-1
+    context:
+      cluster: k3s-1
+      user: devbox
+      namespace: default
+current-context: k3s-1
