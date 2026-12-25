@@ -24,7 +24,7 @@ RUN apt-get update \
       bash-completion build-essential ca-certificates curl dnsutils file git git-lfs htop \
       iproute2 iputils-ping jq less libatomic1 locales lsof make man-db nano netcat-openbsd \
       openssh-client openssh-server procps python3 python3-pip python3-venv ripgrep rsync \
-      sudo tini tmux tzdata unzip vim wget xz-utils zip zstd \
+      sudo supervisor tini tmux tzdata unzip vim wget xz-utils zip zstd \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
@@ -68,13 +68,15 @@ COPY sshd_config /etc/ssh/sshd_config.d/devbox.conf
 COPY environment /etc/environment
 COPY profile.sh /etc/profile.d/devbox.sh
 COPY tmux.conf /etc/skel/.tmux.conf
+# パッケージの既定の設定を置き換える（`sudo supervisorctl` が -c なしで使える）。
+COPY supervisord.conf /etc/supervisor/supervisord.conf
 COPY --chmod=0755 bin/ /usr/local/bin/
 
-# SSH 以外のコンテナ（code-server、Hermes）は PAM を通らないので、ここでも PATH を渡す。
-ENV PATH=/home/${DEV_USER}/.local/bin:/home/${DEV_USER}/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    NPM_CONFIG_PREFIX=/home/${DEV_USER}/.local \
-    TMUX_TMPDIR=/run/devbox \
-    EDITOR=vim
+# コンテナの PATH にはホームを入れない。root で動くもの（supervisord、起動スクリプト、probe、kubectl exec）が
+# ホームに置かれたプログラムを実行しないため（code-server の端末や Hermes は sudo できないが、ホームには書ける）。
+# youkan の PATH などは /etc/environment に書く。SSH では pam_env が、code-server と Hermes の gateway では
+# 起動スクリプトが読み込む。
+ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["devbox-sshd"]
+CMD ["supervisord", "-c", "/etc/supervisor/supervisord.conf"]

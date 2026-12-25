@@ -1,16 +1,19 @@
 #!/bin/bash
-# Hermes のメッセージング gateway（uid 1000）。Discord から作業を頼む入口。
+# Hermes のメッセージング gateway（youkan、no_new_privs）。Discord から作業を頼む入口。
+# workspace コンテナの supervisord から起動する。Discord から頼んだ作業も workspace で動く。
 # Hermes の導入（devbox-setup）と Discord の設定（hermes gateway setup）が済むまでは待つだけ。
 #
 # gateway は 1 つの HERMES_HOME に 1 つだけ動く。Zed の `hermes acp` や SSH の中の `hermes` は、
-# gateway が見つからなければ workspace コンテナの中に `gateway run --idle-exit` を自動で起動する
-# （10 分使われなければ止まる）。それが残っていると、ここで起動した gateway は「既存の gateway に
-# 接続した」として何もせずに終わり、Discord がつながらない。--replace でその gateway を止めて
-# 引き継ぐ。Hermes は gateway を PID で見つけて止めるので、Pod の PID 名前空間を共有している
-# （deployment.yaml の shareProcessNamespace）。
-# --external-supervisor: 再起動はコンテナ（Kubernetes）が受け持つ。Discord からの再起動や更新のときに、
-# コンテナの中で切り離したプロセスを起動しない（tini が終わるとそのプロセスも消える）。
+# gateway が見つからなければ `gateway run --idle-exit` を自動で起動する（10 分使われなければ止まる）。
+# それが残っていると、ここで起動した gateway は「既存の gateway に接続した」として何もせずに終わり、
+# Discord がつながらない。--replace でその gateway を止めて引き継ぐ。
+# --external-supervisor: 再起動は supervisord が受け持つ。Discord からの再起動や更新のときに、
+# 切り離したプロセスを起動しない。
 set -u
+# youkan の PATH など（Hermes が動かすコマンドが引き継ぐ）。
+set -a
+. /etc/environment
+set +a
 HERMES_HOME=${HERMES_HOME:-$HOME/.hermes}
 HERMES=$HOME/.local/bin/hermes
 waiting=""
