@@ -70,7 +70,7 @@ gh auth login     # fine-grained token を推奨
 
 1. Discord Developer Portal で Bot を作り、Bot の設定で **Message Content Intent** を有効にする。自分のサーバーに招待する（scope は `bot applications.commands`）。
 2. devbox の中で `hermes gateway setup` を実行し、Discord を選んで Bot のトークンと自分のユーザー ID（許可するユーザー）を入れる。`~/.hermes/.env` に `DISCORD_BOT_TOKEN` と `DISCORD_ALLOWED_USERS` が書かれる。
-3. SSH か Zed の端末で `sudo supervisorctl restart hermes-gateway` を実行し、gateway に設定を読み直させる。`kubectl -n devbox logs deploy/devbox -c workspace` か `~/.hermes/logs/gateway.log` で Discord につながったことを確かめる。
+3. `hermes gateway restart` を実行し、gateway に設定を読み直させる（sudo は要らない。supervisord が起動し直す）。`kubectl -n devbox logs deploy/devbox -c workspace` か `~/.hermes/logs/gateway.log` で Discord につながったことを確かめる。
 
 `DISCORD_ALLOWED_USERS` を空にしない（空なら全員を拒否する。`GATEWAY_ALLOW_ALL_USERS=true` にしない）。
 
@@ -141,7 +141,7 @@ access-proxy が拒否した理由はログに出る（トークンの値は出�
    hermes webapp password --username youkan
    ```
 
-4. SSH か Zed の端末で `sudo supervisorctl restart hermes-gateway` を実行する。パスワードがないあいだ、gateway のログには `Webapp unavailable` と出る。
+4. `hermes gateway restart` を実行する。パスワードがないあいだ、gateway のログには `Webapp unavailable` と出る（`hermes webapp --status` でも分かる）。
 5. `curl -sI https://hermes.youkan.uk/` が Access のログインに 302 することを確かめ、スマホで開く。Access でログインしたあと、Hermes のユーザー名とパスワードを入れる。
 
 Webapp の設定（`127.0.0.1:9120`、公開する URL）はイメージの `/etc/hermes/config.yaml`（`image/hermes-managed.yaml`）にあり、ホームの設定では変えられない。画面のファイルは `devbox-setup` が作り（`hermes webapp --build-only`）、以後は `hermes update` が作り直す。すべてのブラウザをサインアウトさせるときは `hermes webapp --sign-out`。
