@@ -1,0 +1,22 @@
+# devbox の kubectl の権限。ユーザーが cluster-admin を選んだ（2026-12-26）。devbox の AI エージェントも同じ権限で使える。
+# トークンは Deployment の kube-api ボリュームで workspace コンテナにだけ付ける（runner・access-proxy には付けない）。
+# 狭めるときは roleRef を変える（例: 読むだけなら ClusterRole view）。トークンを無効にするときは ServiceAccount を消す
+# （Argo CD が作り直し、古いトークンは使えなくなる）。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: devbox
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: devbox-cluster-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: devbox
+    namespace: devbox

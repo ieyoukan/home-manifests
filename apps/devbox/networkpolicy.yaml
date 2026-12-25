@@ -1,4 +1,4 @@
-# AI エージェントが動く Pod なので、家の LAN とクラスタの中へは出さない（DNS だけ許す）。
+# AI エージェントが動く Pod なので、家の LAN とクラスタの中へは出さない（DNS と k3s の API サーバーだけ許す）。
 # インターネット（GitHub、LLM の API、パッケージ、zed.dev）へは出られる。
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -36,6 +36,24 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    # k3s の API サーバー（kubectl。rbac.yaml）。kubernetes.default.svc（10.43.0.1:443）は k3s-server-1〜3 の :6443 に
+    # 変換されてから NetworkPolicy に当たるので、両方を許す。runner も同じネットワークにいるが、トークンを持たない。
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 192.168.0.20/32
+        - ipBlock:
+            cidr: 192.168.0.21/32
+        - ipBlock:
+            cidr: 192.168.0.22/32
+      ports:
+        - protocol: TCP
+          port: 6443
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
