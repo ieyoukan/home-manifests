@@ -16,6 +16,8 @@ ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 # runner（プロジェクトのコードを動かす別のユーザー）がリポジトリの mise.toml のツールを用意する。
 # 公開から日が浅い版は避ける（v2026.12.12 は 2026-12-18 公開）。
+ARG KUBECTL_VERSION=1.37.4
+ARG KUBECTL_SHA256=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
 ARG MISE_VERSION=2026.12.12
 ARG MISE_SHA256=7b674bd44f4428aab364c6dcdac46373180d0786fdc8e3196e727fc6a570830c
 ARG DEV_USER=youkan
@@ -66,6 +68,12 @@ RUN curl -fsSLo /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases
  && tar -C /usr/local/bin --no-same-owner -xzf /tmp/gitleaks.tgz gitleaks \
  && rm /tmp/gitleaks.tgz
 
+RUN curl -fsSLo /tmp/kubectl "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
+ && echo "${KUBECTL_SHA256}  /tmp/kubectl" | sha256sum -c - \
+ && install -m 0755 /tmp/kubectl /usr/local/bin/kubectl \
+ && kubectl completion bash > /usr/share/bash-completion/completions/kubectl \
+ && rm /tmp/kubectl
+
 RUN curl -fsSLo /tmp/mise.tar.xz "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-x64.tar.xz" \
  && echo "${MISE_SHA256}  /tmp/mise.tar.xz" | sha256sum -c - \
  && tar -C /tmp --no-same-owner -xJf /tmp/mise.tar.xz mise/bin/mise \
@@ -102,6 +110,9 @@ COPY hermes-managed.yaml /etc/hermes/config.yaml
 COPY runner/ /etc/devbox/runner/
 # Zed のサーバー側の設定。言語サーバーを runner で動かす（devbox-node）。devbox-init が ~/.config/zed から指す。
 COPY zed/ /etc/devbox/zed/
+# youkan の対話シェルで、~/src の中で打ったプロジェクトの道具を runner に回す。kubectl の設定（devbox-init が写す）。
+COPY bashrc kubectl-config.yaml /etc/devbox/
+RUN printf '\n# devbox: ~/src の中で打ったプロジェクトの道具を runner に回す\n[ -r /etc/devbox/bashrc ] && . /etc/devbox/bashrc\n' >> /etc/bash.bashrc
 # AI に devbox-run を使わせる約束事。どれも root のもので、youkan は変えられない。
 COPY agents/claude-managed-settings.json /etc/claude-code/managed-settings.json
 COPY agents/claude-managed.md /etc/claude-code/CLAUDE.md
