@@ -18,7 +18,7 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 - イメージに入れるのは Git・Go・Node.js・gh・code-server・tmux などのシステムのツールだけ。版と sha256 は `image/Dockerfile` に書く。
 - Claude Code・Codex・Hermes はホームに入れる（`devbox-setup`）。ログイン、自動更新、Hermes の記憶・スキル・セッション（`~/.hermes`）は PVC に残る。
-- tmux のソケットは `/run/devbox` にある。SSH で始めた tmux のセッションに、code-server の端末から `tmux attach` で入れる。
+- SSH・Zed・code-server の端末は同じコンテナなので、SSH で始めた tmux のセッションに code-server の端末から `tmux attach` で入れる。
 - リポジトリは `~/src/<名前>` に置く（Mac の `~/Documents/GitHub/<名前>` に対応する）。
 - `/` と `/tmp` は再起動で消える。SSH や Zed の端末で `sudo apt install` したものも消える。残したいものはホームに置くか、`image/Dockerfile` に足す。
 - ホームの PV は Retain にしている（`pv-retain.yaml`）。PVC や namespace を消しても、Proxmox のディスクは残る。

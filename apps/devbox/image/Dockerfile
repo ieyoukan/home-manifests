@@ -74,11 +74,9 @@ COPY --chmod=0755 bin/ /usr/local/bin/
 
 # コンテナの PATH にはホームを入れない。root で動くもの（supervisord、起動スクリプト、probe、kubectl exec）が
 # ホームに置かれたプログラムを実行しないため（code-server の端末や Hermes は sudo できないが、ホームには書ける）。
-# youkan の PATH は SSH では /etc/environment（pam_env）、code-server と Hermes の gateway では
-# devbox-code-server と supervisord.conf が渡す。
-ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    TMUX_TMPDIR=/run/devbox \
-    EDITOR=vim
+# youkan の PATH などは /etc/environment に書く。SSH では pam_env が、code-server と Hermes の gateway では
+# 起動スクリプトが読み込む。
+ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["supervisord", "-c", "/etc/supervisor/supervisord.conf"]

@@ -69,7 +69,7 @@ jobs:
             /usr/sbin/sshd -t
             # supervisord が sshd・code-server・Hermes の gateway（待機）を同じコンテナで動かす。
             command -v setpriv
-            install -d -m 0755 /etc/devbox/code-server /run/devbox
+            install -d -m 0755 /etc/devbox/code-server
             printf smoke-test > /etc/devbox/code-server/PASSWORD
             chmod 0400 /etc/devbox/code-server/PASSWORD
             supervisord -c /etc/supervisor/supervisord.conf &
@@ -85,7 +85,8 @@ jobs:
             # root で動くもの（supervisord）の PATH にホームがなく、youkan のプロセスにはある。
             sv=$(supervisorctl pid)
             if tr "\0" "\n" < /proc/$sv/environ | grep -q "^PATH=.*/home/youkan"; then exit 1; fi
-            tr "\0" "\n" < /proc/$cs/environ | grep -q "^PATH=/home/youkan/.local/bin:"
+            # root は CAP_SYS_PTRACE がないので、uid 1000 のプロセスの environ は youkan で読む。
+            setpriv --reuid=1000 --regid=1000 --clear-groups cat /proc/$cs/environ | tr "\0" "\n" | grep -q "^PATH=/home/youkan/.local/bin:"
             hg=$(supervisorctl pid hermes-gateway)
             test "$(stat -c %u /proc/$hg)" = 1000
             grep -q "^NoNewPrivs:[[:space:]]*1" /proc/$hg/status

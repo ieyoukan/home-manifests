@@ -86,8 +86,6 @@ spec:
               subPath: authorized_keys
               mountPath: /etc/devbox/authorized_keys
               readOnly: true
-            - name: run
-              mountPath: /run/devbox
             # code-server のパスワード。root だけが読める（devbox-code-server が code-server にだけ渡す）。
             - name: code-server-password
               mountPath: /etc/devbox/code-server
@@ -138,8 +136,6 @@ spec:
           configMap:
             name: devbox-authorized-keys
             defaultMode: 0444
-        - name: run
-          emptyDir: {}
         - name: code-server-password
           secret:
             secretName: devbox-code-server

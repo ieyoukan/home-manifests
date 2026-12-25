@@ -7,9 +7,8 @@
 set -euo pipefail
 PASSWORD_FILE=${CODE_SERVER_PASSWORD_FILE:-/etc/devbox/code-server/PASSWORD}
 
-if [ "$(id -u)" -eq 0 ]; then
-  # root のあいだはホームのプログラムを使わない（PATH にホームを入れず、絶対パスで呼ぶ）。
-  export PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+if [ "$EUID" -eq 0 ]; then
+  # root のあいだはホームのプログラムを使わない（コンテナの PATH にホームはない。念のため絶対パスで呼ぶ）。
   if [ ! -s "$PASSWORD_FILE" ]; then
     echo "devbox-code-server: $PASSWORD_FILE is missing" >&2
     exit 1
@@ -20,14 +19,10 @@ if [ "$(id -u)" -eq 0 ]; then
   exec /usr/bin/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs /usr/local/bin/devbox-code-server "$@"
 fi
 
-# youkan の PATH（端末と拡張機能が引き継ぐ）。
-export PATH=/home/youkan/.local/bin:/home/youkan/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-export NPM_CONFIG_PREFIX="$HOME/.local"
-
-if [ -z "${PASSWORD:-}" ] && [ -z "${HASHED_PASSWORD:-}" ]; then
-  echo "devbox-code-server: PASSWORD or HASHED_PASSWORD is required" >&2
-  exit 1
-fi
+# youkan の PATH など（端末と拡張機能が引き継ぐ）。
+set -a
+. /etc/environment
+set +a
 exec /usr/bin/code-server \
   --bind-addr 127.0.0.1:8080 \
   --auth password \

@@ -10,6 +10,10 @@
 # --external-supervisor: 再起動は supervisord が受け持つ。Discord からの再起動や更新のときに、
 # 切り離したプロセスを起動しない。
 set -u
+# youkan の PATH など（Hermes が動かすコマンドが引き継ぐ）。
+set -a
+. /etc/environment
+set +a
 HERMES_HOME=${HERMES_HOME:-$HOME/.hermes}
 HERMES=$HOME/.local/bin/hermes
 waiting=""
