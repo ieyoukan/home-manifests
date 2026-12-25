@@ -5,6 +5,7 @@ resources:
   - namespace.yaml
   - pvc.yaml
   - pv-retain.yaml
+  - rbac.yaml
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml

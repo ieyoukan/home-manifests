@@ -23,7 +23,8 @@ spec:
         app: devbox
     spec:
       hostname: devbox
-      # AI に Kubernetes の権限を渡さない。
+      # kubectl の権限（cluster-admin、rbac.yaml）。トークンは自動では付けず、kube-api ボリュームで workspace にだけ付ける。
+      serviceAccountName: devbox
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -94,6 +95,10 @@ spec:
             # code-server のパスワード。root だけが読める（devbox-code-server が code-server にだけ渡す）。
             - name: code-server-password
               mountPath: /etc/devbox/code-server
+              readOnly: true
+            # kubectl のトークン（ServiceAccount devbox、cluster-admin）。youkan が読む（~/.kube/config が指す）。
+            - name: kube-api
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
         # プロジェクトのコードを動かす別のユーザー（uid 1001、root ではない、sudo なし）。PVC のうち ~/src だけを付けるので、
         # youkan のホーム（Claude・Codex・Hermes・GitHub のログイン情報）は見えない。作業ツリーは ACL で書けるが、
@@ -233,6 +238,24 @@ spec:
           configMap:
             name: devbox-authorized-keys
             defaultMode: 0444
+        # ServiceAccount devbox のトークン（1 時間ごとに入れ替わる）、API サーバーの CA、namespace。workspace にだけ付ける。
+        - name: kube-api
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
         - name: code-server-password
           secret:
             secretName: devbox-code-server
