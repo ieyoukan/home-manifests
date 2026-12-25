@@ -67,6 +67,9 @@ jobs:
             cp /tmp/data/ssh-host-keys/ssh_host_ed25519_key /etc/ssh/keys/
             mkdir -p /run/sshd
             /usr/sbin/sshd -t
+            # Hermes の Webapp の設定（managed scope）。root のもので、youkan は変えられない。
+            test "$(stat -c "%u %a" /etc/hermes /etc/hermes/config.yaml)" = "$(printf "0 755\n0 644")"
+            grep -qx "  public_url: https://hermes.youkan.uk" /etc/hermes/config.yaml
             # supervisord が sshd・code-server・Hermes の gateway（待機）を同じコンテナで動かす。
             command -v setpriv
             install -d -m 0755 /etc/devbox/code-server

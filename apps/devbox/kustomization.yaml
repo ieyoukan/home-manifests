@@ -20,6 +20,14 @@ configMapGenerator:
     literals:
       - ACCESS_TEAM_DOMAIN=https://p-nasi.cloudflareaccess.com
       - ACCESS_AUD=200ab4fc6e16e481b2ec6e2c0e9c2e7e4b425087bece6c4afe8ee646a50b6dcc
+  # hermes.youkan.uk の Access アプリ（アプリ名 hermes、ポリシー youkan-access）。AUD の見つけ方は上と同じ。
+  # 許可するメールは code と同じ devbox-access-emails を使う。
+  - name: devbox-access-hermes
+    literals:
+      - ACCESS_TEAM_DOMAIN=https://p-nasi.cloudflareaccess.com
+      - ACCESS_AUD=
+      - ACCESS_PROXY_LISTEN=:8082
+      - ACCESS_PROXY_UPSTREAM=http://127.0.0.1:9120
 images:
   - name: ghcr.io/ieyoukan/home-manifests/devbox
     newTag: latest

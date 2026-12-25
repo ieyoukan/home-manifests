@@ -15,3 +15,21 @@ spec:
                 name: devbox-code
                 port:
                   number: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devbox-hermes
+spec:
+  ingressClassName: cloudflare
+  rules:
+    - host: hermes.youkan.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: devbox-hermes
+                port:
+                  number: 9120

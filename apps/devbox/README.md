@@ -13,8 +13,9 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 | `workspace` | supervisord（`image/supervisord.conf`）が次の 3 つを動かす | |
 | | sshd（root、鍵認証だけ）。Zed Remote、SSH、tmux、Zed の外部エージェント（Claude Agent、Hermes） | NodePort `30022`（LAN）。外からは anko を経由する |
 | | code-server（youkan、パスワード認証、`127.0.0.1:8080`）。端末と拡張機能もここで動く | access-proxy から |
-| | Hermes の Discord gateway（youkan）。設定が済むまで待つだけ | Discord |
+| | Hermes の gateway（youkan）。Webapp（ブラウザで使う Hermes、`127.0.0.1:9120`）と、設定したときは Discord | access-proxy-hermes から、Discord |
 | `access-proxy` | Cloudflare Access の JWT を検査し、通ったものだけを code-server に渡す（uid 65534、読み取り専用、PVC なし） | `devbox-code:8080`（→ 8081）。公開は `devbox-public` の Ingress（`code.youkan.uk`） |
+| `access-proxy-hermes` | 同じく Hermes の Webapp に渡す。Access のアプリ（`ACCESS_AUD`）だけが違う | `devbox-hermes:9120`（→ 8082）。公開は `devbox-public` の Ingress（`hermes.youkan.uk`） |
 
 - イメージに入れるのは Git・Go・Node.js・gh・code-server・tmux などのシステムのツールだけ。版と sha256 は `image/Dockerfile` に書く。
 - Claude Code・Codex・Hermes はホームに入れる（`devbox-setup`）。ログイン、自動更新、Hermes の記憶・スキル・セッション（`~/.hermes`）は PVC に残る。
@@ -30,7 +31,8 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 - NetworkPolicy で、外向きの通信は DNS とインターネットだけを許す。家の LAN（192.168.0.0/16）とクラスタの中（10.0.0.0/8）へは出られない。必要になったら `networkpolicy.yaml` で宛先を足す。
 - code-server は 3 段で守る。Cloudflare Access のログイン、access-proxy による Access の JWT の検査（チームの鍵の署名、`ACCESS_AUD`、期限、許可したメール）、code-server のパスワード。Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストは access-proxy が 403 で拒否する。`ACCESS_AUD` が空のあいだは、すべてのリクエストを 503 で拒否する。
 - `gh auth login` には、必要なリポジトリだけに絞った fine-grained token を使う。本番の管理者権限を持つトークンを置かない。
-- code-server と Hermes の gateway は no_new_privs で動かす。code-server の端末と、Discord から頼んだ作業は sudo できない（Web と Discord の入口から root にならない）。sudo できるのは SSH と Zed の端末だけ。
+- Hermes の Webapp も 3 段で守る。Cloudflare Access のログイン、access-proxy-hermes による JWT の検査、Hermes のパスワード（`hermes webapp password`）。パスワードを決めるまで、Hermes は Webapp を出さない。
+- code-server と Hermes の gateway は no_new_privs で動かす。code-server の端末と、Hermes の Webapp と Discord から頼んだ作業は sudo できない（Web と Discord の入口から root にならない）。sudo できるのは SSH と Zed の端末だけ。
 - code-server のパスワードは Secret をファイルとして付け（root だけが読める）、code-server のプロセスにだけ渡す。code-server は端末や拡張機能の環境に渡さない。同じ youkan で動く AI は code-server のプロセスの環境を読めるが、もとから同じホームを共有しているので、増える権限は小さい。
 
 ## 初回セットアップ
@@ -68,14 +70,14 @@ gh auth login     # fine-grained token を推奨
 
 1. Discord Developer Portal で Bot を作り、Bot の設定で **Message Content Intent** を有効にする。自分のサーバーに招待する（scope は `bot applications.commands`）。
 2. devbox の中で `hermes gateway setup` を実行し、Discord を選んで Bot のトークンと自分のユーザー ID（許可するユーザー）を入れる。`~/.hermes/.env` に `DISCORD_BOT_TOKEN` と `DISCORD_ALLOWED_USERS` が書かれる。
-3. 30 秒以内に supervisord の `hermes-gateway` が gateway を起動する。`kubectl -n devbox logs deploy/devbox -c workspace` か `~/.hermes/logs/gateway.log` で確認する。
+3. SSH か Zed の端末で `sudo supervisorctl restart hermes-gateway` を実行し、gateway に設定を読み直させる。`kubectl -n devbox logs deploy/devbox -c workspace` か `~/.hermes/logs/gateway.log` で Discord につながったことを確かめる。
 
 `DISCORD_ALLOWED_USERS` を空にしない（空なら全員を拒否する。`GATEWAY_ALLOW_ALL_USERS=true` にしない）。
 
 gateway は 1 つの `~/.hermes` に 1 つだけ動く。
 
 - Zed の `hermes acp` や SSH の中の `hermes` は、gateway が見つからなければ gateway を自動で起動する（`gateway run --idle-exit`）。それに接続しているものも仕事もなくなって 10 分たつと止まる。
-- supervisord は gateway を `gateway run --replace --external-supervisor` で起動するので、自動で起動した gateway が残っていても止めて引き継ぐ。止まったら supervisord が起動し直す。
+- supervisord は Hermes の導入が済めば gateway を必ず動かす（Discord の設定がなくても、Webapp と cron のために動かす）。`gateway run --replace --external-supervisor` で起動するので、自動で起動した gateway が残っていても止めて引き継ぐ。止まったら supervisord が起動し直す。
 - supervisord の gateway が動いているあいだは、Zed や SSH の `hermes` はそれに接続する。
 - SSH の中で `hermes gateway run` を手で起動しない。supervisord の外に止まらない gateway が残る。
 
@@ -127,6 +129,23 @@ Mac の Zed の設定（`~/.config/zed/settings.json`）に次を足すと、リ
 
 access-proxy が拒否した理由はログに出る（トークンの値は出さない）。`kubectl --context k3s-1 -n devbox logs deploy/devbox -c access-proxy`
 
+### 6. スマホから Hermes を使う（hermes.youkan.uk）
+
+ブラウザで Hermes と話す画面（Hermes Desktop と同じもの）。Zed・端末・Discord の Hermes と同じセッションの記録を使う。
+
+1. Access で `hermes.youkan.uk` の Self-hosted アプリを作る（アプリ名 `hermes`、ポリシーは code と同じ `youkan-access`）。
+2. アプリの AUD を `kustomization.yaml` の `devbox-access-hermes` の `ACCESS_AUD` に書いて push する。空のあいだは access-proxy-hermes がすべてのリクエストを 503 で拒否する。
+3. devbox の端末で、Webapp のユーザー名とパスワードを決める（パスワードのハッシュが `~/.hermes/config.yaml` の `dashboard.basic_auth` に入る）。
+
+   ```sh
+   hermes webapp password --username youkan
+   ```
+
+4. SSH か Zed の端末で `sudo supervisorctl restart hermes-gateway` を実行する。パスワードがないあいだ、gateway のログには `Webapp unavailable` と出る。
+5. `curl -sI https://hermes.youkan.uk/` が Access のログインに 302 することを確かめ、スマホで開く。Access でログインしたあと、Hermes のユーザー名とパスワードを入れる。
+
+Webapp の設定（`127.0.0.1:9120`、公開する URL）はイメージの `/etc/hermes/config.yaml`（`image/hermes-managed.yaml`）にあり、ホームの設定では変えられない。画面のファイルは `devbox-setup` が作り（`hermes webapp --build-only`）、以後は `hermes update` が作り直す。すべてのブラウザをサインアウトさせるときは `hermes webapp --sign-out`。
+
 ## AI の作業を共有する
 
 Zed・SSH・code-server の端末は、同じ workspace コンテナで同じホームを使う。どの入口から始めた作業も、ほかの入口から見られる（スマホでは code-server の端末から）。
@@ -151,9 +170,9 @@ claude stop <id>                      # 止める（claude rm <id> で一覧か�
 
 **Hermes**
 
-Discord・Zed（「Hermes (devbox)」）・`hermes` から頼む。Hermes は組み込みのスキル（`claude-code`、`codex`）で Claude Code や Codex を workspace で動かす（対話のときは tmux の中で動かす）。先に `hermes model` でモデルと認証を設定する。
+hermes.youkan.uk・Discord・Zed（「Hermes (devbox)」）・`hermes` から頼む。Hermes は組み込みのスキル（`claude-code`、`codex`）で Claude Code や Codex を workspace で動かす（対話のときは tmux の中で動かす）。先に `hermes model` でモデルと認証を設定する。
 
-code-server の端末と Discord の Hermes から始めた作業は sudo できない（no_new_privs）。
+code-server の端末、Hermes の Webapp と Discord から始めた作業は sudo できない（no_new_privs）。
 
 ## パスワードの更新
 

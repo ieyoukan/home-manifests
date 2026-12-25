@@ -30,6 +30,12 @@ if ! command -v hermes >/dev/null 2>&1; then
     bash -s -- --non-interactive --skip-browser --skip-computer-use --no-gateway-service
 fi
 
+# ブラウザで使う Hermes（hermes.youkan.uk）の画面。以後は hermes update が作り直す。
+if command -v hermes >/dev/null 2>&1 && [ ! -f "$HOME/.hermes/hermes-agent/apps/desktop/dist-webapp/index.html" ]; then
+  echo "==> Hermes Webapp"
+  hermes webapp --build-only
+fi
+
 echo
 echo "Installed:"
 for c in claude codex hermes; do
