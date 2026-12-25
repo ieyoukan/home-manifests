@@ -25,7 +25,7 @@ configMapGenerator:
   - name: devbox-access-hermes
     literals:
       - ACCESS_TEAM_DOMAIN=https://p-nasi.cloudflareaccess.com
-      - ACCESS_AUD=
+      - ACCESS_AUD=7c7e284732a1213f74859d11c8337df778ca5c38fc7e1f8212cda0643ffbcc00
       - ACCESS_PROXY_LISTEN=:8082
       - ACCESS_PROXY_UPSTREAM=http://127.0.0.1:9120
 images:
