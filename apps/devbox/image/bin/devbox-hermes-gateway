@@ -2,7 +2,7 @@
 # Hermes の gateway（youkan、no_new_privs）。workspace コンテナの supervisord から起動する。
 # - Webapp（ブラウザで使う Hermes、127.0.0.1:9120）を出す。設定は /etc/hermes/config.yaml（hermes-managed.yaml）。
 # - Discord の設定（hermes gateway setup）が済んでいれば Discord にもつなぐ。設定を変えたら
-#   `sudo supervisorctl restart hermes-gateway` で読み直す。
+#   `hermes gateway restart` で読み直す（gateway が終わり、supervisord が起動し直す）。
 # Hermes の導入（devbox-setup）が済むまでは待つだけ。
 #
 # gateway は 1 つの HERMES_HOME に 1 つだけ動く。Zed の `hermes acp` や SSH の中の `hermes` は、
