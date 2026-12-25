@@ -126,6 +126,15 @@ spec:
             - name: data
               subPath: runner-home
               mountPath: /home/runner
+            # Zed の言語サーバー（Zed が youkan のホームに入れたもの）。devbox-node が runner で動かす。読み取り専用。
+            - name: data
+              subPath: home/.local/share/zed/languages
+              mountPath: /home/youkan/.local/share/zed/languages
+              readOnly: true
+            - name: data
+              subPath: home/.local/share/zed/remote_extensions/work
+              mountPath: /home/youkan/.local/share/zed/remote_extensions/work
+              readOnly: true
             # initContainer が作る devbox-run の公開鍵。
             - name: runner-auth
               subPath: authorized_keys
