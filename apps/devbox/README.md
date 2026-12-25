@@ -127,6 +127,34 @@ Mac の Zed の設定（`~/.config/zed/settings.json`）に次を足すと、リ
 
 access-proxy が拒否した理由はログに出る（トークンの値は出さない）。`kubectl --context k3s-1 -n devbox logs deploy/devbox -c access-proxy`
 
+## AI の作業を共有する
+
+Zed・SSH・code-server の端末は、同じ workspace コンテナで同じホームを使う。どの入口から始めた作業も、ほかの入口から見られる（スマホでは code-server の端末から）。
+
+**Claude Code のバックグラウンドのセッション**
+
+```sh
+cd ~/src/<リポジトリ>
+claude --bg -n <名前> "<頼むこと>"   # 始めて、すぐ戻る
+claude agents                         # 一覧（ほかの入口で始めたものも出る）
+claude attach <id>                    # この端末で開いて続ける
+claude logs <id>                      # 最近の出力
+claude stop <id>                      # 止める（claude rm <id> で一覧から消す）
+```
+
+- 初めて使うフォルダーでは、一度 `claude` を起動して信頼を承認する。信頼していないフォルダーでは `--bg` は始まらない。
+- 会話の記録は `~/.claude/projects/` に残る。
+
+**tmux**
+
+`tmux new -s <名前>` の中で `claude`・`codex`・`hermes` を動かす。ほかの入口からは `tmux attach -t <名前>` で入る。
+
+**Hermes**
+
+Discord・Zed（「Hermes (devbox)」）・`hermes` から頼む。Hermes は組み込みのスキル（`claude-code`、`codex`）で Claude Code や Codex を workspace で動かす（対話のときは tmux の中で動かす）。先に `hermes model` でモデルと認証を設定する。
+
+code-server の端末と Discord の Hermes から始めた作業は sudo できない（no_new_privs）。
+
 ## パスワードの更新
 
 ```sh
