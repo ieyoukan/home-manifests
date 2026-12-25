@@ -1,0 +1,58 @@
+#!/bin/bash
+# ~/src のリポジトリを、runner（uid 1001）が作業ツリーを読み書きでき、.git は youkan だけが書ける状態にする。
+#   作業ツリー: runner と youkan に ACL で読み書きを許し、新しく作られるファイルにも引き継ぐ（既定の ACL）。
+#   .git:       ACL を外し、ほかの人が書けないようにする（root で動くときは持ち主も youkan に戻す）。
+# 使い方: devbox-src-fix [リポジトリのフォルダー...]（省略すると ~/src のすべて）
+# Pod の起動時に initContainer（root、runner はまだ動いていない）がすべてに実行する。devbox-clone も clone の直後に実行する。
+# runner が動いているあいだに、runner が触れるリポジトリへ youkan で実行するのは避ける（runner がシンボリックリンクを
+# 差し込むと、youkan のほかのファイルに ACL がつく恐れがある）。
+set -uo pipefail
+shopt -s nullglob
+
+SRC=${DEVBOX_SRC:-/home/youkan/src}
+RUNNER_UID=1001
+DEV_UID=1000
+DEV_GID=1000
+DIR_ACL="u:$RUNNER_UID:rwx,u:$DEV_UID:rwx,m::rwx,d:u:$RUNNER_UID:rwx,d:u:$DEV_UID:rwx,d:m::rwx"
+FILE_ACL="u:$RUNNER_UID:rwX,u:$DEV_UID:rwX,m::rwX"
+
+if [ $# -eq 0 ]; then
+  # ~/src そのものには既定の ACL をつけない。ここに直接 clone したものは、直すまで runner から書けない。
+  setfacl -k "$SRC" 2>/dev/null || true
+  set -- "$SRC"/*/
+fi
+
+status=0
+for r in "$@"; do
+  r=${r%/}
+  if [ -L "$r" ] || [ ! -d "$r" ]; then
+    echo "devbox-src-fix: $r はリポジトリのフォルダーではない" >&2
+    status=1
+    continue
+  fi
+  if [ ! -e "$r/.git" ] && [ ! -L "$r/.git" ]; then
+    echo "devbox-src-fix: $r には .git がない（飛ばす）" >&2
+    continue
+  fi
+
+  # 作業ツリー（.git と node_modules は除く）。runner のファイルに youkan が ACL を変えようとした失敗は無視する。
+  find "$r" \( -name .git -o -name node_modules \) -prune -o -type d -print0 | xargs -0r setfacl -P -m "$DIR_ACL" 2>/dev/null
+  find "$r" \( -name .git -o -name node_modules \) -prune -o -type f -print0 | xargs -0r setfacl -P -m "$FILE_ACL" 2>/dev/null
+
+  # .git（リポジトリの直下と、サブモジュールの .git ファイル）。
+  while IFS= read -r -d '' g; do
+    if [ -L "$g" ]; then
+      echo "devbox-src-fix: $g はシンボリックリンク。中身を確かめて消してください" >&2
+      status=1
+      continue
+    fi
+    if [ "$(id -u)" = 0 ]; then
+      chown -R -P "$DEV_UID:$DEV_GID" "$g"
+    fi
+    if ! setfacl -R -P -b "$g" || ! chmod -R o-w "$g"; then
+      echo "devbox-src-fix: $g の権限を直せなかった" >&2
+      status=1
+    fi
+  done < <(find "$r" -name node_modules -prune -o -name .git -print0 -prune)
+done
+exit $status

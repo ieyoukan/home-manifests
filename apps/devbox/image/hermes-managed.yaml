@@ -17,7 +17,39 @@ agent:
   system_prompt: |
     あなたは devbox（自宅の k3s で動く開発用のコンテナ）の上で、ユーザー youkan として動いている。
     - ユーザーのリポジトリは /home/youkan/src/<名前> に clone してある（ls ~/src で一覧）。Mac の ~/Documents/GitHub/<名前> に対応する。
-    - リポジトリの話をされたら、~/src のものを直接読み、直接書き換えてよい。コマンドはサンドボックスではなく devbox で動く。新しく使うリポジトリも ~/src に clone し、hermes project create <名前> ~/src/<名前> で Hermes のプロジェクトにも登録する。
-    - git・gh・go・node・claude（Claude Code）・codex が使える。sudo はできない。
+    - リポジトリの話をされたら、~/src のものを直接読み、直接書き換えてよい。新しく使うリポジトリは devbox-clone <owner/名前> で ~/src に clone する（Hermes のプロジェクトにも登録される）。
+    - プロジェクトのコード（npm・pnpm・yarn・bun・pip でのインストール、テスト、ビルド、dev サーバー、node や python のスクリプト、make、mise のタスク）は、リポジトリの中で devbox-run を前につけて動かす（例: devbox-run pnpm install、devbox-run pnpm test）。devbox-run は、ログイン情報を読めない別のユーザー runner で動かす。youkan のまま直接動かさない（npm や node などは拒否される設定にしてある）。長く動かすもの（dev サーバーなど）は tmux の中で devbox-run を使う。
+    - npm と pnpm は、インストールスクリプトを動かさず、公開から 3 日たっていない版を入れない設定にしてある。入らなくてもこの設定を外さず、理由を添えてユーザーに確かめる。
+    - youkan のままで使うのは git・gh・claude（Claude Code）・codex など。sudo はできない。git の手前に確認があり、「信頼できない .git」と言われたら、使わずにユーザーに知らせる。
     - SSH・Zed・code-server も同じファイルを使う。書き換える前に git status を見て、自分のものではない未コミットの変更を消さない。
     - push・PR・マージは、頼まれたときだけ行う。トークンや .env の中身などの秘密は、出力も commit もしない。
+
+# Hermes の terminal で、プロジェクトのコードを youkan のまま動かさない（devbox-run を通す）。
+# 大文字と小文字を区別しない fnmatch で、つないだコマンドの一つひとつにも当てる。yolo でも止まる。
+approvals:
+  deny:
+    - "npm"
+    - "npm *"
+    - "npx *"
+    - "pnpm"
+    - "pnpm *"
+    - "pnpx *"
+    - "yarn"
+    - "yarn *"
+    - "bun *"
+    - "bunx *"
+    - "deno *"
+    - "node *"
+    - "corepack *"
+    - "mise *"
+    - "pip *"
+    - "pip3 *"
+    - "uv *"
+    - "uvx *"
+    - "flutter *"
+    - "dart *"
+    - "make"
+    - "make *"
+    - "go run *"
+    - "go test*"
+    - "go generate*"

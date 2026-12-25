@@ -1,0 +1,112 @@
+#!/bin/bash
+# git の入口（PATH で /usr/bin/git より前にある）。
+# runner（プロジェクトのコードを動かす別のユーザー）は ~/src の作業ツリーに書けるので、にせの .git を置いたり
+# .git をすり替えたりして、youkan の git に core.fsmonitor やフックを実行させることができてしまう。
+# youkan が ~/src の中で git を使うときは、使われる .git が youkan だけのもの（持ち主が youkan、ACL がない、
+# ほかの人が書けない）であることを確かめてから本物の git を動かす。それ以外はそのまま渡す。
+REAL=/usr/bin/git
+SRC=/home/youkan/src
+
+[[ $EUID == 1000 ]] || exec "$REAL" "$@"
+
+refuse() {
+  echo "git: $1 は信頼できない .git です（$2）。" >&2
+  echo "git: runner が作ったか、runner が書き換えられる状態かもしれません。中身を確かめ、身に覚えがなければ消してください。" >&2
+  echo "git: 自分で clone したリポジトリなら devbox-src-fix <リポジトリ> で直せます。" >&2
+  exit 128
+}
+
+# 渡したものがすべて youkan だけが書けるものか（ないものは飛ばす）。だめなら理由を why に入れる。
+trusted() {
+  local p st uid gid mode
+  local -a present=()
+  for p in "$@"; do
+    [[ -e $p || -L $p ]] || continue
+    [[ -L $p ]] && { why="シンボリックリンク"; return 1; }
+    st=$(stat -c '%u %g %a' -- "$p") || { why="stat できない"; return 1; }
+    read -r uid gid mode <<<"$st"
+    [[ $uid == 1000 ]] || { why="持ち主が youkan ではない（uid $uid）"; return 1; }
+    (( (8#$mode & 8#002) == 0 )) || { why="だれでも書ける"; return 1; }
+    (( (8#$mode & 8#020) == 0 )) || [[ $gid == 1000 ]] || { why="ほかのグループが書ける"; return 1; }
+    present+=("$p")
+  done
+  (( ${#present[@]} == 0 )) && return 0
+  if [[ -n $(getfacl -s -p -- "${present[@]}" 2>/dev/null) ]]; then
+    why="ACL がついている（runner が書ける）"
+    return 1
+  fi
+}
+
+check_gitdir() {
+  local d=$1 common
+  trusted "$d" "$d/config" "$d/hooks" "$d/commondir" || refuse "$d" "$why"
+  # git worktree の .git は本体の .git を commondir で指す。設定とフックは本体のものが使われる。
+  if [[ -f $d/commondir ]]; then
+    common=$(<"$d/commondir")
+    [[ $common == /* ]] || common=$d/$common
+    trusted "$common" "$common/config" "$common/hooks" || refuse "$common" "$why"
+  fi
+}
+
+# .git（ディレクトリ、またはサブモジュールや worktree の「gitdir: …」のファイル）を確かめる。
+check_dotgit() {
+  local g=$1 target
+  [[ -L $g ]] && refuse "$g" "シンボリックリンク"
+  if [[ -f $g ]]; then
+    trusted "$g" || refuse "$g" "$why"
+    target=$(sed -n 's/^gitdir: //p' -- "$g" | head -n 1)
+    [[ -n $target ]] || refuse "$g" "gitdir: の行がない"
+    [[ $target == /* ]] || target=${g%/*}/$target
+    check_gitdir "$target"
+  else
+    check_gitdir "$g"
+  fi
+}
+
+# git がどこで .git を探すか（-C、--git-dir、GIT_DIR）を、サブコマンドの前のオプションから読む。
+dir=$PWD
+gitdir=${GIT_DIR-}
+args=("$@")
+i=0
+while (( i < ${#args[@]} )); do
+  a=${args[i]}
+  case $a in
+    -C)
+      (( i++ ))
+      d=${args[i]-}
+      if [[ -n $d ]]; then
+        if [[ $d == /* ]]; then dir=$d; else dir=$dir/$d; fi
+      fi
+      ;;
+    --git-dir=*) gitdir=${a#--git-dir=} ;;
+    --git-dir) (( i++ )); gitdir=${args[i]-} ;;
+    -c|--work-tree|--namespace|--config-env) (( i++ )) ;;
+    --) break ;;
+    -*) ;;
+    *) break ;;
+  esac
+  (( i++ ))
+done
+
+if [[ -n $gitdir ]]; then
+  [[ $gitdir == /* ]] || gitdir=$dir/$gitdir
+  case $(realpath -m -- "$gitdir")/ in
+    "$SRC"/?*) check_dotgit "$gitdir" ;;
+  esac
+else
+  d=$(realpath -e -- "$dir" 2>/dev/null) || exec "$REAL" "$@"
+  case $d/ in
+    "$SRC"/?*) ;;
+    *) exec "$REAL" "$@" ;;
+  esac
+  # git と同じく、今のフォルダーから上へ .git を探す。最初に見つかったものを git は使う。
+  while [[ $d == "$SRC"/* ]]; do
+    if [[ -e $d/.git || -L $d/.git ]]; then
+      check_dotgit "$d/.git"
+      break
+    fi
+    d=${d%/*}
+  done
+fi
+
+exec "$REAL" "$@"

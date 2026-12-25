@@ -1,0 +1,4 @@
+# runner の mise の既定（MISE_GLOBAL_CONFIG_FILE）。リポジトリの mise.toml にないツールはこれを使う。
+# Node はイメージのもの。pnpm は、リポジトリの package.json の packageManager に書かれた版へ pnpm 自身が切り替える。
+[tools]
+pnpm = "10.33.2"

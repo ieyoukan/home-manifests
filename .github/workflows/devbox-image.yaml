@@ -61,7 +61,10 @@ jobs:
             gitleaks version
             test "$(id -u youkan)" = 1000
             test ! -e /etc/ssh/ssh_host_ed25519_key
-            DEVBOX_DATA=/tmp/data devbox-init
+            DEVBOX_DATA=/tmp/data DEVBOX_RUNNER_AUTH=/tmp/runner-auth devbox-init
+            test "$(stat -c "%u %a" /tmp/data/runner-home)" = "1001 700"
+            test "$(stat -c "%u %a" /tmp/data/home/.ssh/devbox-runner)" = "1000 600"
+            test "$(stat -c "%u %a" /tmp/runner-auth/authorized_keys)" = "0 444"
             test "$(stat -c %u /tmp/data/home)" = 1000
             test -f /tmp/data/home/.bashrc
             install -d -m 0700 /etc/ssh/keys
@@ -95,6 +98,50 @@ jobs:
             test "$(stat -c %u /proc/$hg)" = 1000
             grep -q "^NoNewPrivs:[[:space:]]*1" /proc/$hg/status
             supervisorctl shutdown
+            # runner（プロジェクトのコードを動かす別のユーザー）。1 つのコンテナで Pod の形をまねる。
+            test "$(stat -c "%U:%G %a" /usr/local/bin/mise)" = "root:runner 750"
+            if setpriv --reuid=1000 --regid=1000 --clear-groups mise --version; then exit 1; fi
+            jq -e ".permissions.deny | index(\"Bash(npm:*)\")" /etc/claude-code/managed-settings.json
+            test -s /etc/claude-code/CLAUDE.md
+            grep -q "^developer_instructions" /etc/codex/config.toml
+            grep -q "devbox-run" /etc/hermes/config.yaml
+            /usr/sbin/sshd -t -f /etc/devbox/runner/sshd_config -o HostKey=/etc/ssh/keys/ssh_host_ed25519_key
+            install -d -o 1001 -g 1001 -m 0700 /home/runner
+            install -d -m 0755 /etc/devbox-runner
+            cp /tmp/runner-auth/authorized_keys /etc/devbox-runner/authorized_keys
+            # Pod では runner に youkan のホームは見えず ~/src だけが付く。ここではホームを通り抜けだけにする。
+            chmod 0711 /home/youkan
+            install -d -o 1000 -g 1000 -m 0700 /home/youkan/.ssh
+            install -o 1000 -g 1000 -m 0600 /tmp/data/home/.ssh/devbox-runner /home/youkan/.ssh/devbox-runner
+            install -d -o 1000 -g 1000 -m 0775 /home/youkan/src
+            # テストではツールを取りに行かない（Pod では pnpm を最初の devbox-run で mise が入れる）。
+            : > /etc/devbox/runner/mise.toml
+            yk() { setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/home/youkan PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
+            yk git -C /home/youkan/src init -q demo
+            yk sh -c "cd /home/youkan/src/demo && echo {} > package.json && mkdir lib && git add . && git -c user.name=t -c user.email=t@example.com commit -qm init"
+            devbox-src-fix
+            setpriv --reuid=1001 --regid=1001 --clear-groups env HOME=/home/runner devbox-runner &
+            for i in $(seq 1 20); do nc -z 127.0.0.1 2223 && break; sleep 0.5; done
+            cd /home/youkan/src/demo
+            test "$(yk devbox-run id -un)" = runner
+            test "$(yk devbox-run printenv NPM_CONFIG_IGNORE_SCRIPTS)" = true
+            test "$(yk devbox-run printenv NPM_CONFIG_MIN_RELEASE_AGE)" = 3
+            # 作業ツリーは runner が書け、runner が作ったファイルを youkan も書ける。
+            yk devbox-run sh -c "echo built > out.txt && chmod 644 out.txt"
+            yk sh -c "echo edited >> out.txt"
+            # .git と youkan の鍵は runner から書けない・読めない。
+            if yk devbox-run sh -c "echo x >> .git/config"; then exit 1; fi
+            if yk devbox-run cat /home/youkan/.ssh/devbox-runner; then exit 1; fi
+            # runner が作った .git は youkan の git が使わない。
+            yk devbox-run git init -q sub
+            if yk git -C sub status; then exit 1; fi
+            # runner が .git をすり替えても（ACL がついた youkan のフォルダーにする）、youkan の git は使わない。
+            yk devbox-run sh -c "mv .git .git-real && mv lib .git"
+            if yk git status; then exit 1; fi
+            yk sh -c "mv .git lib && mv .git-real .git"
+            yk git status --short
+            # ~/src の外の git はそのまま通す。
+            yk git -C /tmp init -q plain && yk git -C /tmp/plain status --short
           '
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

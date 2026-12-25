@@ -1,11 +1,15 @@
 #!/bin/bash
 # initContainer（root）。PVC を /data に付けて、ホームと sshd のホスト鍵の置き場を用意する。
 # 既にあるものは変えない。ホームの中身は初回だけ /etc/skel から作る。
+# 起動のたびに、runner のホームを空にし、devbox-run の鍵を作り直し、~/src の権限を直す（devbox-src-fix）。
 set -euo pipefail
 
 DATA=${DEVBOX_DATA:-/data}
+# initContainer と runner コンテナが共有する emptyDir（runner の sshd が読む公開鍵を置く）。
+RUNNER_AUTH=${DEVBOX_RUNNER_AUTH:-/runner-auth}
 DEV_UID=1000
 DEV_GID=1000
+RUNNER_UID=1001
 
 install -d -o 0 -g 0 -m 0700 "$DATA/ssh-host-keys"
 if [ ! -s "$DATA/ssh-host-keys/ssh_host_ed25519_key" ]; then
@@ -24,3 +28,25 @@ fi
 # sshd の StrictModes はホームがグループや他人から書けると拒否する。
 chown "$DEV_UID:$DEV_GID" "$DATA/home"
 chmod go-w "$DATA/home"
+
+# runner（プロジェクトのコードを動かす別のユーザー）のホーム。Pod を作り直すたびに空にする（汚染を残さない）。
+install -d -o "$RUNNER_UID" -g "$RUNNER_UID" -m 0700 "$DATA/runner-home"
+find "$DATA/runner-home" -mindepth 1 -delete
+
+# devbox-run が runner に入る鍵。起動のたびに作り直す。秘密鍵は youkan のホームに置き、runner には公開鍵だけを渡す。
+if [ -L "$DATA/home/.ssh" ]; then
+  echo "devbox-init: $DATA/home/.ssh is a symlink" >&2
+  exit 1
+fi
+install -d -o "$DEV_UID" -g "$DEV_GID" -m 0700 "$DATA/home/.ssh"
+rm -f "$DATA/home/.ssh/devbox-runner" "$DATA/home/.ssh/devbox-runner.pub"
+ssh-keygen -q -t ed25519 -N '' -C devbox-run -f "$DATA/home/.ssh/devbox-runner"
+chown "$DEV_UID:$DEV_GID" "$DATA/home/.ssh/devbox-runner" "$DATA/home/.ssh/devbox-runner.pub"
+install -d -m 0755 "$RUNNER_AUTH"
+install -m 0444 "$DATA/home/.ssh/devbox-runner.pub" "$RUNNER_AUTH/authorized_keys"
+
+# ~/src。runner は作業ツリーを読み書きでき、.git は youkan だけが書ける（runner はまだ動いていない）。
+if [ ! -d "$DATA/home/src" ]; then
+  install -d -o "$DEV_UID" -g "$DEV_GID" -m 0755 "$DATA/home/src"
+fi
+DEVBOX_SRC="$DATA/home/src" devbox-src-fix || echo "devbox-init: devbox-src-fix reported problems" >&2

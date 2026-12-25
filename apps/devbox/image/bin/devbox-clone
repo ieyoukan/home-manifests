@@ -1,0 +1,41 @@
+#!/bin/bash
+# リポジトリを ~/src に clone し、runner が作業ツリーを使えるようにする（.git は youkan だけが書ける）。
+# Hermes が入っていれば、Hermes のプロジェクトにも登録する。
+# 使い方: devbox-clone <owner/名前 | URL> [フォルダー名]
+set -euo pipefail
+
+SRC=/home/youkan/src
+
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+  echo "usage: devbox-clone <owner/name | URL> [folder]" >&2
+  exit 2
+fi
+case $1 in
+  *://* | git@*) url=$1 ;;
+  */*) url=https://github.com/$1.git ;;
+  *)
+    echo "devbox-clone: owner/名前 か URL を渡してください" >&2
+    exit 2
+    ;;
+esac
+name=${2:-$(basename "${url%.git}")}
+case $name in
+  "" | . | .. | */*)
+    echo "devbox-clone: フォルダー名 $name は使えない" >&2
+    exit 2
+    ;;
+esac
+dest=$SRC/$name
+if [ -e "$dest" ] || [ -L "$dest" ]; then
+  echo "devbox-clone: $dest はもうある" >&2
+  exit 1
+fi
+
+# ~/src には既定の ACL がないので、clone したばかりのものは runner から書けない。直すのはこのあと。
+git clone -- "$url" "$dest"
+devbox-src-fix "$dest"
+
+if command -v hermes >/dev/null 2>&1; then
+  hermes project create "$name" "$dest" >/dev/null 2>&1 || true
+fi
+echo "devbox-clone: $dest（runner からは cd $dest && devbox-run <コマンド>）"
