@@ -1,0 +1,22 @@
+# 公開リポジトリに秘密を入れないための gitleaks の設定。scripts/check-secrets.py（pre-commit と CI）が使う。
+# 既定のルールはそのまま使い、このリポジトリで「秘密ではない」と確かめたものだけを除外する。
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SealedSecret の暗号文（クラスタの秘密鍵がなければ読めない）"
+regexes = ['''^Ag[A-Za-z0-9+/=]{200,}$''']
+
+[[allowlists]]
+description = "Cloudflare Access の AUD タグ（アプリの識別子。秘密ではない）"
+regexTarget = "line"
+regexes = ['''ACCESS_AUD=[0-9a-f]{64}''']
+
+[[allowlists]]
+description = "pplale-cms の最初の管理者の Discord ユーザー ID（公開の識別子）"
+targetRules = ["discord-client-id"]
+paths = ['''^argocd-apps/pplale-cms\.yaml$''']
+
+[[allowlists]]
+description = "削除済みの docs/kubernetes-secrets-examples.md の書き方の例（値は「...」などの見本）"
+commits = ["332a2313e852c0f6604982cbd3c60608d89b5d86"]
