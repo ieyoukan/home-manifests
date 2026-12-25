@@ -6,20 +6,22 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 ## 構成
 
-同じイメージ（`ghcr.io/ieyoukan/home-manifests/devbox`、Ubuntu 24.04）のコンテナが、1 つの PVC（`devbox-data`、proxmox-data、30Gi）をホーム `/home/youkan` として共有する（access-proxy には付けない）。
+作業はすべて `workspace` コンテナで動く。どの入口から入っても、同じ `/`・`/tmp`・ツール・ホームを使う。イメージは `ghcr.io/ieyoukan/home-manifests/devbox`（Ubuntu 24.04）で、ホーム `/home/youkan` は PVC（`devbox-data`、proxmox-data、30Gi）。
 
-| コンテナ | 役割 | 入口 |
+| コンテナ | 動かすもの | 入口 |
 |---|---|---|
-| `workspace` | sshd（root、鍵認証だけ）。Zed Remote、SSH、tmux、Claude Code・Codex を動かす | NodePort `30022`（LAN）。外からは anko を経由する |
-| `code-server` | ブラウザ IDE（uid 1000、パスワード認証）。`127.0.0.1:8080` だけで待ち受ける | access-proxy から |
-| `hermes` | Hermes の Discord gateway（uid 1000）。設定が済むまで待つだけ | Discord |
-| `access-proxy` | Cloudflare Access の JWT を検査し、通ったものだけを code-server に渡す（uid 65534、読み取り専用） | `devbox-code:8080`（→ 8081）。公開は `devbox-public` の Ingress（`code.youkan.uk`） |
+| `workspace` | supervisord（`image/supervisord.conf`）が次の 3 つを動かす | |
+| | sshd（root、鍵認証だけ）。Zed Remote、SSH、tmux、Zed の外部エージェント（Claude Agent、Hermes） | NodePort `30022`（LAN）。外からは anko を経由する |
+| | code-server（youkan、パスワード認証、`127.0.0.1:8080`）。端末と拡張機能もここで動く | access-proxy から |
+| | Hermes の Discord gateway（youkan）。設定が済むまで待つだけ | Discord |
+| `access-proxy` | Cloudflare Access の JWT を検査し、通ったものだけを code-server に渡す（uid 65534、読み取り専用、PVC なし） | `devbox-code:8080`（→ 8081）。公開は `devbox-public` の Ingress（`code.youkan.uk`） |
 
 - イメージに入れるのは Git・Go・Node.js・gh・code-server・tmux などのシステムのツールだけ。版と sha256 は `image/Dockerfile` に書く。
 - Claude Code・Codex・Hermes はホームに入れる（`devbox-setup`）。ログイン、自動更新、Hermes の記憶・スキル・セッション（`~/.hermes`）は PVC に残る。
-- tmux のソケットは Pod 内の共有ディレクトリ `/run/devbox` にある。SSH で始めた tmux のセッションに、code-server の端末から `tmux attach` で入れる。
-- Pod の PID 名前空間を共有している（`shareProcessNamespace`）。Hermes は gateway を PID で見つけて引き継ぐので、名前空間が別だと workspace の `hermes` が hermes コンテナの gateway を見つけられない（「動いていない」と判定して 2 つ目を起動しようとする）。PID 1 は Pod の pause なので、各コンテナの tini は `-s`（subreaper）で動かす。
-- コンテナの中で `sudo apt install` したものは再起動で消える。残したいものは `image/Dockerfile` に足す。
+- tmux のソケットは `/run/devbox` にある。SSH で始めた tmux のセッションに、code-server の端末から `tmux attach` で入れる。
+- リポジトリは `~/src/<名前>` に置く（Mac の `~/Documents/GitHub/<名前>` に対応する）。
+- `/` と `/tmp` は再起動で消える。SSH や Zed の端末で `sudo apt install` したものも消える。残したいものはホームに置くか、`image/Dockerfile` に足す。
+- ホームの PV は Retain にしている（`pv-retain.yaml`）。PVC や namespace を消しても、Proxmox のディスクは残る。
 - 置き場所は `k3s-worker-1` に固定している（proxmox-data のボリュームは monaka 上の VM にしか付かない。k3s-server-3 は CPU が埋まっている）。
 
 ### 安全のための制限
@@ -28,7 +30,8 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 - NetworkPolicy で、外向きの通信は DNS とインターネットだけを許す。家の LAN（192.168.0.0/16）とクラスタの中（10.0.0.0/8）へは出られない。必要になったら `networkpolicy.yaml` で宛先を足す。
 - code-server は 3 段で守る。Cloudflare Access のログイン、access-proxy による Access の JWT の検査（チームの鍵の署名、`ACCESS_AUD`、期限、許可したメール）、code-server のパスワード。Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストは access-proxy が 403 で拒否する。`ACCESS_AUD` が空のあいだは、すべてのリクエストを 503 で拒否する。
 - `gh auth login` には、必要なリポジトリだけに絞った fine-grained token を使う。本番の管理者権限を持つトークンを置かない。
-- PID 名前空間を共有しているので、uid 1000 のコンテナ（workspace、code-server、hermes）は互いのプロセスに触れる。たとえば workspace の AI は code-server の環境変数（`PASSWORD`）を読める。もとから同じホームを共有し、code-server の拡張機能として自分のコードを動かせるので、増える権限は小さい。uid の違う access-proxy（65534）と sshd（root）には触れない。
+- code-server と Hermes の gateway は no_new_privs で動かす。code-server の端末と、Discord から頼んだ作業は sudo できない（Web と Discord の入口から root にならない）。sudo できるのは SSH と Zed の端末だけ。
+- code-server のパスワードは Secret をファイルとして付け（root だけが読める）、code-server のプロセスにだけ渡す。code-server は端末や拡張機能の環境に渡さない。同じ youkan で動く AI は code-server のプロセスの環境を読めるが、もとから同じホームを共有しているので、増える権限は小さい。
 
 ## 初回セットアップ
 
@@ -65,16 +68,16 @@ gh auth login     # fine-grained token を推奨
 
 1. Discord Developer Portal で Bot を作り、Bot の設定で **Message Content Intent** を有効にする。自分のサーバーに招待する（scope は `bot applications.commands`）。
 2. devbox の中で `hermes gateway setup` を実行し、Discord を選んで Bot のトークンと自分のユーザー ID（許可するユーザー）を入れる。`~/.hermes/.env` に `DISCORD_BOT_TOKEN` と `DISCORD_ALLOWED_USERS` が書かれる。
-3. 30 秒以内に `hermes` コンテナが gateway を起動する。`kubectl -n devbox logs deploy/devbox -c hermes` で確認する。
+3. 30 秒以内に supervisord の `hermes-gateway` が gateway を起動する。`kubectl -n devbox logs deploy/devbox -c workspace` か `~/.hermes/logs/gateway.log` で確認する。
 
 `DISCORD_ALLOWED_USERS` を空にしない（空なら全員を拒否する。`GATEWAY_ALLOW_ALL_USERS=true` にしない）。
 
 gateway は 1 つの `~/.hermes` に 1 つだけ動く。
 
-- Zed の `hermes acp` や SSH の中の `hermes` は、gateway が見つからなければ workspace コンテナの中に gateway を自動で起動する（`gateway run --idle-exit`）。それに接続しているものも仕事もなくなって 10 分たつと止まる。
-- hermes コンテナは `gateway run --replace` で起動するので、自動で起動した gateway が残っていても止めて引き継ぐ。
-- hermes コンテナの gateway が動いているあいだは、Zed や SSH の `hermes` はそれに接続する。
-- SSH の中で `hermes gateway run` を手で起動しない。止まらない gateway が workspace コンテナに残る。
+- Zed の `hermes acp` や SSH の中の `hermes` は、gateway が見つからなければ gateway を自動で起動する（`gateway run --idle-exit`）。それに接続しているものも仕事もなくなって 10 分たつと止まる。
+- supervisord は gateway を `gateway run --replace --external-supervisor` で起動するので、自動で起動した gateway が残っていても止めて引き継ぐ。止まったら supervisord が起動し直す。
+- supervisord の gateway が動いているあいだは、Zed や SSH の `hermes` はそれに接続する。
+- SSH の中で `hermes gateway run` を手で起動しない。supervisord の外に止まらない gateway が残る。
 
 ### 4. Zed Remote
 
@@ -135,7 +138,20 @@ kubectl create secret generic devbox-code-server -n devbox \
     --scope strict -o yaml > apps/devbox/devbox-code-server.enc.yaml
 ```
 
-push して同期したあと、`kubectl --context k3s-1 -n devbox rollout restart deploy/devbox` で反映する。
+push して同期すると、数分で Pod の中のファイル（`/etc/devbox/code-server/PASSWORD`）が新しくなる。`ssh devbox sudo supervisorctl restart code-server` で反映する（Pod を作り直さない）。
+
+## プロセスの操作
+
+workspace の中で supervisord が sshd・code-server・Hermes の gateway を動かしている。止まったものは supervisord が起動し直す。
+
+```sh
+sudo supervisorctl status                  # 状態
+sudo supervisorctl restart code-server     # code-server だけを起動し直す（SSH と Zed は切れない）
+sudo supervisorctl restart hermes-gateway
+kubectl --context k3s-1 -n devbox logs deploy/devbox -c workspace   # 3 つのログ（混ざって出る）
+```
+
+code-server が答えないあいだは Pod が Ready にならない（SSH は `publishNotReadyAddresses` で通る）。
 
 ## イメージの更新
 

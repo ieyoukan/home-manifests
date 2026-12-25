@@ -25,7 +25,7 @@ fi
 
 if ! command -v hermes >/dev/null 2>&1; then
   echo "==> Hermes Agent"
-  # ブラウザと computer-use は使わない。gateway はコンテナ（devbox-hermes-gateway）が動かす。
+  # ブラウザと computer-use は使わない。gateway は supervisord（devbox-hermes-gateway）が動かす。
   curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh |
     bash -s -- --non-interactive --skip-browser --skip-computer-use --no-gateway-service
 fi

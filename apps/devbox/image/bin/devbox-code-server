@@ -1,12 +1,34 @@
 #!/bin/bash
-# code-server（uid 1000）。パスワードは Secret から PASSWORD で渡す。
+# code-server（youkan）。supervisord（root）から起動し、youkan に切り替えて自分を起動し直す。
+# パスワードは Secret のファイル（root だけが読める）から読み、code-server のプロセスにだけ PASSWORD で渡す
+# （コマンドラインには出さない）。code-server は PASSWORD を端末や拡張機能の環境に渡さない。
+# no_new_privs で動かすので、code-server の端末からは sudo できない。
 # localhost だけで待ち受け、外からは devbox-access-proxy（Access の JWT を検査する）を通る。
 set -euo pipefail
+PASSWORD_FILE=${CODE_SERVER_PASSWORD_FILE:-/etc/devbox/code-server/PASSWORD}
+
+if [ "$(id -u)" -eq 0 ]; then
+  # root のあいだはホームのプログラムを使わない（PATH にホームを入れず、絶対パスで呼ぶ）。
+  export PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  if [ ! -s "$PASSWORD_FILE" ]; then
+    echo "devbox-code-server: $PASSWORD_FILE is missing" >&2
+    exit 1
+  fi
+  PASSWORD=$(/usr/bin/cat "$PASSWORD_FILE")
+  export PASSWORD HOME=/home/youkan USER=youkan LOGNAME=youkan SHELL=/bin/bash
+  cd "$HOME"
+  exec /usr/bin/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs /usr/local/bin/devbox-code-server "$@"
+fi
+
+# youkan の PATH（端末と拡張機能が引き継ぐ）。
+export PATH=/home/youkan/.local/bin:/home/youkan/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export NPM_CONFIG_PREFIX="$HOME/.local"
+
 if [ -z "${PASSWORD:-}" ] && [ -z "${HASHED_PASSWORD:-}" ]; then
   echo "devbox-code-server: PASSWORD or HASHED_PASSWORD is required" >&2
   exit 1
 fi
-exec code-server \
+exec /usr/bin/code-server \
   --bind-addr 127.0.0.1:8080 \
   --auth password \
   --disable-telemetry \

@@ -67,6 +67,29 @@ jobs:
             cp /tmp/data/ssh-host-keys/ssh_host_ed25519_key /etc/ssh/keys/
             mkdir -p /run/sshd
             /usr/sbin/sshd -t
+            # supervisord が sshd・code-server・Hermes の gateway（待機）を同じコンテナで動かす。
+            command -v setpriv
+            install -d -m 0755 /etc/devbox/code-server /run/devbox
+            printf smoke-test > /etc/devbox/code-server/PASSWORD
+            chmod 0400 /etc/devbox/code-server/PASSWORD
+            supervisord -c /etc/supervisor/supervisord.conf &
+            for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8080/healthz && break; sleep 1; done
+            curl -fsS -o /dev/null http://127.0.0.1:8080/healthz
+            nc -z 127.0.0.1 2222
+            supervisorctl status
+            # code-server は youkan で、sudo できない（no_new_privs）。パスワードはコマンドラインに出さない。
+            cs=$(supervisorctl pid code-server)
+            test "$(stat -c %u /proc/$cs)" = 1000
+            grep -q "^NoNewPrivs:[[:space:]]*1" /proc/$cs/status
+            if tr "\0" " " < /proc/$cs/cmdline | grep -q smoke-test; then exit 1; fi
+            # root で動くもの（supervisord）の PATH にホームがなく、youkan のプロセスにはある。
+            sv=$(supervisorctl pid)
+            if tr "\0" "\n" < /proc/$sv/environ | grep -q "^PATH=.*/home/youkan"; then exit 1; fi
+            tr "\0" "\n" < /proc/$cs/environ | grep -q "^PATH=/home/youkan/.local/bin:"
+            hg=$(supervisorctl pid hermes-gateway)
+            test "$(stat -c %u /proc/$hg)" = 1000
+            grep -q "^NoNewPrivs:[[:space:]]*1" /proc/$hg/status
+            supervisorctl shutdown
           '
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

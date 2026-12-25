@@ -1,10 +1,8 @@
-# 開発用 Workspace。同じイメージのコンテナが 1 つの PVC（ホーム）を共有する。
-# - workspace:    sshd（Zed Remote、SSH、tmux）。AI の CLI もここで動かす
-# - code-server:  スマホなどのブラウザから編集する（127.0.0.1 だけで待ち受ける）
-# - hermes:       Hermes の Discord gateway（設定が済むまで待つ）
-# - access-proxy: Cloudflare Access の JWT を検査して code-server に渡す（PVC は付けない）
-# tmux のソケットは共有の /run/devbox に置き、どのコンテナの端末からも同じセッションに入れる。
-# PID 名前空間を共有する（Hermes の gateway をコンテナをまたいで 1 つにするため。下の shareProcessNamespace）。
+# 開発用 Workspace。
+# - workspace:    作業はすべてここで動く。supervisord が sshd（Zed Remote、SSH、Zed の外部エージェント）、
+#                 code-server（127.0.0.1:8080、端末と拡張機能）、Hermes の Discord gateway を動かす
+#                 （image/supervisord.conf）。ホームは PVC。
+# - access-proxy: Cloudflare Access の JWT を検査して code-server に渡す（uid 65534、PVC は付けない）
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,10 +23,6 @@ spec:
       # AI に Kubernetes の権限を渡さない。
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # Hermes は gateway を PID で見つけて引き継ぐ。PID 名前空間が別だと、workspace の hermes（Zed の
-      # `hermes acp` など）が hermes コンテナの gateway を見つけられず、2 つ目を起動しようとする。
-      # uid 1000 のコンテナどうしは互いのプロセスに触れる（もとから同じホームを共有している）。
-      shareProcessNamespace: true
       terminationGracePeriodSeconds: 30
       nodeSelector:
         # proxmox-data のボリュームは monaka の上の VM にしか付かない。server-3 は CPU が埋まっているので worker に置く。
@@ -55,21 +49,25 @@ spec:
         - name: workspace
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
           imagePullPolicy: Always
-          command: ["/usr/bin/tini", "-s", "--", "devbox-sshd"]
+          command: ["/usr/bin/tini", "--", "supervisord", "-c", "/etc/supervisor/supervisord.conf"]
           ports:
             - name: ssh
               containerPort: 2222
+          # 以前の workspace・code-server・hermes の 3 コンテナの合計。
           resources:
             requests:
-              cpu: 250m
-              memory: 1Gi
+              cpu: 350m
+              memory: 1536Mi
             limits:
               cpu: "4"
-              memory: 5Gi
+              memory: 7Gi
+          # code-server が答えないあいだは Ready にしない（devbox-ssh は publishNotReadyAddresses で SSH を通す）。
+          # code-server が止まったら supervisord が起動し直す。liveness は sshd だけを見る（落とすと作業がすべて止まる）。
           readinessProbe:
-            tcpSocket:
-              port: 2222
+            exec:
+              command: ["/usr/bin/curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
             periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             tcpSocket:
               port: 2222
@@ -90,96 +88,16 @@ spec:
               readOnly: true
             - name: run
               mountPath: /run/devbox
-        - name: code-server
-          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
-          imagePullPolicy: Always
-          command: ["/usr/bin/tini", "-s", "--", "devbox-code-server"]
-          env:
-            - name: HOME
-              value: /home/youkan
-            - name: USER
-              value: youkan
-            - name: SHELL
-              value: /bin/bash
-          envFrom:
-            - secretRef:
-                name: devbox-code-server
-          # 127.0.0.1:8080 だけで待ち受ける。Pod の外からは access-proxy を通る。
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1000
-            runAsGroup: 1000
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 50m
-              memory: 256Mi
-            limits:
-              cpu: "2"
-              memory: 2Gi
-          readinessProbe:
-            exec:
-              command: ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
-            periodSeconds: 10
-          livenessProbe:
-            exec:
-              command: ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
-            initialDelaySeconds: 20
-            periodSeconds: 30
-            timeoutSeconds: 5
-          volumeMounts:
-            - name: data
-              subPath: home
-              mountPath: /home/youkan
-            - name: data
-              subPath: ssh-host-keys
-              mountPath: /etc/ssh/keys
+            # code-server のパスワード。root だけが読める（devbox-code-server が code-server にだけ渡す）。
+            - name: code-server-password
+              mountPath: /etc/devbox/code-server
               readOnly: true
-            - name: run
-              mountPath: /run/devbox
-        - name: hermes
-          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
-          imagePullPolicy: Always
-          command: ["/usr/bin/tini", "-s", "--", "devbox-hermes-gateway"]
-          env:
-            - name: HOME
-              value: /home/youkan
-            - name: USER
-              value: youkan
-            - name: SHELL
-              value: /bin/bash
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1000
-            runAsGroup: 1000
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 50m
-              memory: 256Mi
-            limits:
-              cpu: "1"
-              memory: 1536Mi
-          volumeMounts:
-            - name: data
-              subPath: home
-              mountPath: /home/youkan
-            - name: data
-              subPath: ssh-host-keys
-              mountPath: /etc/ssh/keys
-              readOnly: true
-            - name: run
-              mountPath: /run/devbox
         # Cloudflare Access の JWT（このアプリの AUD、許可したメール）を持つリクエストだけを code-server に渡す。
         # Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストはここで拒否する。
         - name: access-proxy
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
           imagePullPolicy: Always
-          command: ["/usr/bin/tini", "-s", "--", "devbox-access-proxy"]
+          command: ["/usr/bin/tini", "--", "devbox-access-proxy"]
           envFrom:
             - configMapRef:
                 name: devbox-access
@@ -222,3 +140,10 @@ spec:
             defaultMode: 0444
         - name: run
           emptyDir: {}
+        - name: code-server-password
+          secret:
+            secretName: devbox-code-server
+            defaultMode: 0400
+            items:
+              - key: PASSWORD
+                path: PASSWORD

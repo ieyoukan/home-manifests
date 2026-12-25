@@ -1,0 +1,15 @@
+# devbox-data の PV（proxmox-data が動的に作ったもの）を Retain にする。PVC や namespace を消しても、
+# Proxmox のディスク（monaka の local-lvm の vm-9999-pvc-808e49ec-...）は消えずに残る。
+# PV 全体は CSI ドライバーが作ったものなので、Server-Side Apply で reclaim policy だけを持つ（部分的なマニフェスト）。
+# Argo CD はこの PV を消さない（Delete=false、Prune=false）。
+# ディスクを作り直して PV の名前が変わったら、ここの名前も変える（古い名前のままだと同期に失敗して気づける）。
+# 残った PV を使い直すときは、PV の spec.claimRef を外して PVC の spec.volumeName にこの名前を書く。
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pvc-808e49ec-1124-45d8-837d-56348e2d8a53
+  annotations:
+    argocd.argoproj.io/sync-options: ServerSideApply=true,Validate=false,Delete=false,Prune=false
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+spec:
+  persistentVolumeReclaimPolicy: Retain

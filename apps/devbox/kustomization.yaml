@@ -4,6 +4,7 @@ namespace: devbox
 resources:
   - namespace.yaml
   - pvc.yaml
+  - pv-retain.yaml
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
