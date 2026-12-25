@@ -190,8 +190,8 @@ jobs:
             test "$(yk bash -ic "cd /home/youkan/src/demo && DEVBOX_AUTO_RUN=0 node -e \"console.log(process.getuid())\"" 2>/dev/null)" = 1000
             # youkan には使えない mise も、~/src の中なら runner で動く。外では案内を出す。
             yk bash -ic "cd /home/youkan/src/demo && mise --version" 2>/dev/null | grep -q "^2026"
-            yk bash -ic "cd /tmp && mise --version" 2>&1 | grep -q "runner だけが使える"
-            yk bash -ic "cd /tmp && pnpm install" 2>&1 | grep -q "runner で動く"
+            (yk bash -ic "cd /tmp && mise --version" 2>&1 || true) | grep -q "runner だけが使える"
+            (yk bash -ic "cd /tmp && pnpm install" 2>&1 || true) | grep -q "runner で動く"
             # 非対話のシェル（スクリプトや AI エージェント）には効かない。
             test "$(yk bash -c "cd /home/youkan/src/demo && node -e \"console.log(process.getuid())\"")" = 1000
           '
