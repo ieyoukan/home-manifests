@@ -1,0 +1,133 @@
+{
+  "node": {
+    "path": "/usr/local/bin/devbox-node",
+    "npm_path": "/usr/local/bin/npm"
+  },
+  "languages": {
+    "Astro": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Blade": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "CSS": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "GraphQL": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Handlebars": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "HTML": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Java": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "JavaScript": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "JSON": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "JSON5": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "JSONC": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "LESS": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Markdown": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "MDX": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "PHP": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Ruby": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "SCSS": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "SQL": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Svelte": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "TSX": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Twig": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "TypeScript": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "Vue.js": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "XML": {
+      "prettier": {
+        "allowed": false
+      }
+    },
+    "YAML": {
+      "prettier": {
+        "allowed": false
+      }
+    }
+  }
+}

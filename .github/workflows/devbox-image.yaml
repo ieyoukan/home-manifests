@@ -46,7 +46,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=devbox
       - name: Smoke test
         run: |
-          docker run --rm --entrypoint bash devbox:test -euxo pipefail -c '
+          docker run --rm -v "$PWD/apps/devbox/test:/test:ro" --entrypoint bash devbox:test -euxo pipefail -c '
             go version
             node --version
             npm --version
@@ -65,6 +65,11 @@ jobs:
             test "$(stat -c "%u %a" /tmp/data/runner-home)" = "1001 700"
             test "$(stat -c "%u %a" /tmp/data/home/.ssh/devbox-runner)" = "1000 600"
             test "$(stat -c "%u %a" /tmp/runner-auth/authorized_keys)" = "0 444"
+            # Zed のサーバー側の設定を指す。code-server はタスクを自動で動かさない。
+            test "$(readlink /tmp/data/home/.config/zed/settings.json)" = /etc/devbox/zed/settings.json
+            jq -e ".node.path == \"/usr/local/bin/devbox-node\" and .languages.TypeScript.prettier.allowed == false" /etc/devbox/zed/settings.json
+            test "$(stat -c %u /tmp/data/home/.local/share/zed/languages)" = 1000
+            jq -e ".\"task.allowAutomaticTasks\" == \"off\"" /tmp/data/home/.local/share/code-server/User/settings.json
             test "$(stat -c %u /tmp/data/home)" = 1000
             test -f /tmp/data/home/.bashrc
             install -d -m 0700 /etc/ssh/keys
@@ -119,7 +124,7 @@ jobs:
             : > /etc/devbox/runner/mise.toml
             yk() { setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/home/youkan PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
             yk git -C /home/youkan/src init -q demo
-            yk sh -c "cd /home/youkan/src/demo && echo {} > package.json && mkdir lib && git add . && git -c user.name=t -c user.email=t@example.com commit -qm init"
+            yk sh -c "cd /home/youkan/src/demo && echo {} > package.json && mkdir lib .vscode && echo {} > .vscode/settings.json && git add . && git -c user.name=t -c user.email=t@example.com commit -qm init"
             devbox-src-fix
             setpriv --reuid=1001 --regid=1001 --clear-groups env HOME=/home/runner devbox-runner &
             for i in $(seq 1 20); do nc -z 127.0.0.1 2223 && break; sleep 0.5; done
@@ -158,6 +163,20 @@ jobs:
             yk git status --short
             # ~/src の外の git はそのまま通す。
             yk git -C /tmp init -q plain && yk git -C /tmp/plain status --short
+            # エディターや AI の設定は youkan だけが書ける。runner が作ったものは devbox-run のあとで移される。
+            cd /home/youkan/src/demo
+            if yk devbox-run sh -c "echo x >> .vscode/settings.json"; then exit 1; fi
+            yk devbox-run sh -c "mkdir -p pkg/.zed && echo {} > pkg/.zed/settings.json && echo {} > .mcp.json"
+            test ! -e pkg/.zed && test ! -e .mcp.json
+            ls /home/youkan/.devbox-quarantine/*/demo/pkg/.zed/settings.json /home/youkan/.devbox-quarantine/*/demo/.mcp.json
+            # Zed の言語サーバー（devbox-node）。~/src のプロジェクトは runner で、processId を外して動かす。
+            yk devbox-node --version
+            yk python3 /test/lsp-client.py file:///home/youkan/src/demo | tee /tmp/lsp.json
+            jq -e ".result.uid == 1001 and .result.processId == null and .result.cwd == \"/home/youkan/src/demo\"" /tmp/lsp.json
+            # ~/src の外は youkan のまま。~/src を含むフォルダーでは動かさない。
+            yk python3 /test/lsp-client.py file:///tmp | tee /tmp/lsp.json
+            jq -e ".result.uid == 1000" /tmp/lsp.json
+            if yk python3 /test/lsp-client.py file:///home/youkan; then exit 1; fi
           '
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

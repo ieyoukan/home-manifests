@@ -5,11 +5,15 @@
 #   devbox-run pnpm install    runner で動かす（リポジトリの mise.toml のツールを mise が用意する）
 #   devbox-run                 runner のシェル（端末から）
 #   devbox-run --reset         runner を作り直す（runner で動いているものを止め、runner のホームを空にする）
+#   devbox-run --no-mise <cmd> mise を通さずに動かす（イメージの Node などを使う。Zed の言語サーバーが使う）
 # runner は ~/src だけを見られる。作業ツリーは書けるが .git は書けない。家の LAN とクラスタには出られない。
+# 終わったら、runner が作った設定（.zed・.vscode・.claude・.codex・.mcp.json）を ~/.devbox-quarantine へ移す。
+# どれも、エディターや AI が読んで youkan のままコマンドを動かしうるもの。
 set -euo pipefail
 
 SRC=/home/youkan/src
 KEY=/home/youkan/.ssh/devbox-runner
+QUARANTINE=/home/youkan/.devbox-quarantine
 SSH_OPTS=(
   -F /dev/null -i "$KEY" -p 2223
   -o BatchMode=yes -o IdentitiesOnly=yes
@@ -28,6 +32,11 @@ if [ "${1:-}" = --reset ]; then
   ssh -T "${SSH_OPTS[@]}" runner@127.0.0.1 devbox-runner-exec --reset || true
   echo "devbox-run: runner を作り直しています（数秒で使えるようになります）" >&2
   exit 0
+fi
+mise_opt=()
+if [ "${1:-}" = --no-mise ]; then
+  mise_opt=(--no-mise)
+  shift
 fi
 if [ "${1:-}" = -- ]; then
   shift
@@ -51,4 +60,32 @@ else
   tty=-T
 fi
 
-exec ssh "$tty" "${SSH_OPTS[@]}" runner@127.0.0.1 "$(printf '%q ' devbox-runner-exec "$here" "$@")"
+# runner が作った設定を、runner の届かない ~/.devbox-quarantine へ移す。youkan のものの中に runner のファイルがあれば、
+# そのファイルだけを移す（youkan だけが書ける設定の中には、runner はふつう作れない。devbox-src-fix）。
+quarantine() {
+  local repo=$1 e f dest q=""
+  while IFS= read -r -d '' e; do
+    if [ "$(stat -c %u -- "$e")" != 1000 ]; then
+      set -- "$e"
+    else
+      set --
+      while IFS= read -r -d '' f; do set -- "$@" "$f"; done < <(find "$e" -mindepth 1 ! -user 1000 -print0 -prune 2>/dev/null)
+    fi
+    for f in "$@"; do
+      [ -n "$q" ] || q=$QUARANTINE/$(date +%Y%m%d-%H%M%S)-$$
+      dest=$q/${f#"$SRC"/}
+      if mkdir -p -- "${dest%/*}" && mv -- "$f" "$dest" 2>/dev/null; then
+        echo "devbox-run: runner が作った $f を $dest に移しました（エディターや AI に読ませないため）。中身を確かめてください。" >&2
+      else
+        echo "devbox-run: runner が作った $f を移せませんでした。エディターや AI で開く前に確かめて、消してください。" >&2
+      fi
+    done
+  done < <(find "$repo" \( -name node_modules -o -name .git \) -prune -o \
+    \( -name .zed -o -name .vscode -o -name .claude -o -name .codex -o -name .mcp.json \) -print0 -prune 2>/dev/null)
+}
+
+rel=${here#"$SRC"/}
+status=0
+ssh "$tty" "${SSH_OPTS[@]}" runner@127.0.0.1 "$(printf '%q ' devbox-runner-exec "$here" "${mise_opt[@]}" "$@")" || status=$?
+quarantine "$SRC/${rel%%/*}"
+exit "$status"

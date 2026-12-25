@@ -50,3 +50,62 @@ if [ ! -d "$DATA/home/src" ]; then
   install -d -o "$DEV_UID" -g "$DEV_GID" -m 0755 "$DATA/home/src"
 fi
 DEVBOX_SRC="$DATA/home/src" devbox-src-fix || echo "devbox-init: devbox-src-fix reported problems" >&2
+
+# 以下は youkan のホームの中のフォルダーを root で作る。途中がシンボリックリンクなら作らない（ほかの場所に作らないため）。
+home_dirs() {
+  local d p
+  for d in "$@"; do
+    p=$DATA/home/$d
+    if [ -L "$p" ]; then
+      echo "devbox-init: $p is a symlink; skipped" >&2
+      return 1
+    fi
+    [ -d "$p" ] || install -d -o "$DEV_UID" -g "$DEV_GID" -m 0755 "$p"
+  done
+}
+
+# Zed（devbox のサーバー側の設定）。言語サーバーの node を devbox-node にして ~/src のプロジェクトでは runner で動かし、
+# Prettier を使わない（/etc/devbox/zed/settings.json）。自分の設定ファイルがあるときは変えない。
+# 言語サーバーの置き場は runner に読み取り専用で付けるので、Zed より先に youkan のものとして作っておく。
+if home_dirs .config .config/zed .local .local/share .local/share/zed .local/share/zed/languages \
+  .local/share/zed/remote_extensions .local/share/zed/remote_extensions/work; then
+  zs=$DATA/home/.config/zed/settings.json
+  if [ ! -e "$zs" ] && [ ! -L "$zs" ]; then
+    ln -s /etc/devbox/zed/settings.json "$zs"
+    chown -h "$DEV_UID:$DEV_GID" "$zs"
+  elif [ "$(readlink "$zs")" != /etc/devbox/zed/settings.json ]; then
+    echo "devbox-init: $zs is the user's own file; Zed language servers are not moved to the runner" >&2
+  fi
+fi
+
+# code-server。タスクの自動実行を止め、信頼していないフォルダーは確かめずに制限モードで開く（信頼はブラウザーに残る）。
+if home_dirs .local .local/share .local/share/code-server .local/share/code-server/User; then
+  python3 -I - "$DATA/home/.local/share/code-server/User/settings.json" "$DEV_UID" "$DEV_GID" <<'EOF' ||
+import json, os, sys
+path, uid, gid = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+want = {
+    "task.allowAutomaticTasks": "off",
+    "security.workspace.trust.startupPrompt": "never",
+    "security.workspace.trust.banner": "always",
+}
+if os.path.islink(path):
+    sys.exit("devbox-init: %s is a symlink; skipped" % path)
+data = {}
+if os.path.exists(path):
+    try:
+        data = json.load(open(path))
+    except ValueError:
+        sys.exit("devbox-init: %s is not plain JSON; add %s by hand" % (path, ", ".join(want)))
+if all(data.get(k) == v for k, v in want.items()):
+    sys.exit(0)
+data.update(want)
+tmp = path + ".devbox-init"
+with open(tmp, "w") as f:
+    json.dump(data, f, indent=4, ensure_ascii=False)
+    f.write("\n")
+os.chown(tmp, uid, gid)
+os.chmod(tmp, 0o644)
+os.replace(tmp, path)
+EOF
+    true
+fi
