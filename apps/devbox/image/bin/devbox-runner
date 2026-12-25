@@ -1,0 +1,33 @@
+#!/bin/bash
+# runner コンテナ（uid 1001、root ではない）の入口。workspace の devbox-run が鍵で入る sshd を 127.0.0.1:2223 で動かす。
+# 鍵の公開鍵は initContainer が /etc/devbox-runner/authorized_keys に置く。ホスト鍵は起動のたびに /tmp に作る。
+set -euo pipefail
+
+if [ "$(id -u)" != 1001 ]; then
+  echo "devbox-runner: runner（uid 1001）で動かす" >&2
+  exit 1
+fi
+
+install -d -m 0700 /tmp/devbox-runner
+rm -f /tmp/devbox-runner/ssh_host_ed25519_key /tmp/devbox-runner/ssh_host_ed25519_key.pub
+ssh-keygen -q -t ed25519 -N '' -C devbox-runner -f /tmp/devbox-runner/ssh_host_ed25519_key
+
+# pnpm の設定。公開から 3 日（4320 分）たっていない版を入れず、以前より信頼の根拠（provenance など）が弱い版を拒む。
+# 依存のインストールスクリプトは、pnpm 10 以降の既定で許したものしか動かない。pnpm の版で読む場所が違うので両方に書く。
+install -d -m 0700 "$HOME/.config" "$HOME/.config/pnpm"
+cat > "$HOME/.config/pnpm/rc" <<'EOF'
+minimum-release-age=4320
+trust-policy=no-downgrade
+EOF
+cat > "$HOME/.config/pnpm/config.yaml" <<'EOF'
+minimumReleaseAge: 4320
+trustPolicy: no-downgrade
+EOF
+
+# runner の git は、持ち主が youkan のリポジトリも読む（ビルドが git rev-parse などを使う）。.git には書けない。
+cat > "$HOME/.gitconfig" <<'EOF'
+[safe]
+	directory = *
+EOF
+
+exec /usr/sbin/sshd -D -e -f /etc/devbox/runner/sshd_config

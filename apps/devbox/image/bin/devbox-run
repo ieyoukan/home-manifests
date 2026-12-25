@@ -1,0 +1,54 @@
+#!/bin/bash
+# プロジェクトのコードを runner（ログイン情報を読めない別のユーザー、別のコンテナ）で動かす。
+# npm・pnpm のインストール、テスト、ビルド、dev サーバー、リポジトリのスクリプトはこれを前につけて動かす。
+# 使い方（~/src/<リポジトリ> の中で）:
+#   devbox-run pnpm install    runner で動かす（リポジトリの mise.toml のツールを mise が用意する）
+#   devbox-run                 runner のシェル（端末から）
+#   devbox-run --reset         runner を作り直す（runner で動いているものを止め、runner のホームを空にする）
+# runner は ~/src だけを見られる。作業ツリーは書けるが .git は書けない。家の LAN とクラスタには出られない。
+set -euo pipefail
+
+SRC=/home/youkan/src
+KEY=/home/youkan/.ssh/devbox-runner
+SSH_OPTS=(
+  -F /dev/null -i "$KEY" -p 2223
+  -o BatchMode=yes -o IdentitiesOnly=yes
+  # runner の sshd のホスト鍵は起動のたびに変わる。127.0.0.1 で待つのは同じ Pod の runner だけ。
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+  -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o PermitLocalCommand=no
+  -o ServerAliveInterval=30 -o SendEnv=COLORTERM
+)
+
+if [ ! -r "$KEY" ]; then
+  echo "devbox-run: 鍵 $KEY がない（Pod の起動時に initContainer が作る）" >&2
+  exit 2
+fi
+
+if [ "${1:-}" = --reset ]; then
+  ssh -T "${SSH_OPTS[@]}" runner@127.0.0.1 devbox-runner-exec --reset || true
+  echo "devbox-run: runner を作り直しています（数秒で使えるようになります）" >&2
+  exit 0
+fi
+if [ "${1:-}" = -- ]; then
+  shift
+fi
+
+here=$(realpath -e .)
+case $here/ in
+  "$SRC"/?*) ;;
+  *)
+    echo "devbox-run: ~/src/<リポジトリ> の中で使ってください（今は $here）" >&2
+    exit 2
+    ;;
+esac
+
+if [ -t 0 ] && [ -t 1 ]; then
+  tty=-t
+elif [ $# -eq 0 ]; then
+  echo "devbox-run: シェルを開くには端末が要る。コマンドを渡してください（例: devbox-run pnpm test）" >&2
+  exit 2
+else
+  tty=-T
+fi
+
+exec ssh "$tty" "${SSH_OPTS[@]}" runner@127.0.0.1 "$(printf '%q ' devbox-runner-exec "$here" "$@")"

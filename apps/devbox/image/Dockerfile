@@ -14,6 +14,10 @@ ARG GH_SHA256=76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed01b7f
 # 公開リポジトリの pre-commit（scripts/check-secrets.py）が使う。
 ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+# runner（プロジェクトのコードを動かす別のユーザー）がリポジトリの mise.toml のツールを用意する。
+# 公開から日が浅い版は避ける（v2026.12.12 は 2026-12-18 公開）。
+ARG MISE_VERSION=2026.12.12
+ARG MISE_SHA256=7b674bd44f4428aab364c6dcdac46373180d0786fdc8e3196e727fc6a570830c
 ARG DEV_USER=youkan
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -24,7 +28,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      bash-completion build-essential ca-certificates curl dnsutils file git git-lfs htop \
+      acl bash-completion build-essential ca-certificates curl dnsutils file git git-lfs htop \
       iproute2 iputils-ping jq less libatomic1 locales lsof make man-db nano netcat-openbsd \
       openssh-client openssh-server procps python3 python3-pip python3-venv ripgrep rsync \
       sudo supervisor tini tmux tzdata unzip vim wget xz-utils zip zstd \
@@ -62,6 +66,12 @@ RUN curl -fsSLo /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases
  && tar -C /usr/local/bin --no-same-owner -xzf /tmp/gitleaks.tgz gitleaks \
  && rm /tmp/gitleaks.tgz
 
+RUN curl -fsSLo /tmp/mise.tar.xz "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-x64.tar.xz" \
+ && echo "${MISE_SHA256}  /tmp/mise.tar.xz" | sha256sum -c - \
+ && tar -C /tmp --no-same-owner -xJf /tmp/mise.tar.xz mise/bin/mise \
+ && install -m 0755 /tmp/mise/bin/mise /usr/local/bin/mise \
+ && rm -rf /tmp/mise /tmp/mise.tar.xz
+
 # uid 1000 は ubuntu ユーザーが使っているので入れ替える。ホームは PVC で上書きされる。
 # ホスト鍵は公開イメージに残さない（初回起動時に PVC に作る）。
 # コンテナでは pam_loginuid が CAP_AUDIT_CONTROL なしで失敗するので optional にする。
@@ -72,6 +82,14 @@ RUN userdel -r ubuntu \
  && rm -f /etc/ssh/ssh_host_* \
  && sed -i 's/^session\s\+required\s\+pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd
 
+# runner: プロジェクトのコード（npm install、テスト、ビルド、dev サーバー）を動かす別のユーザー。sudo はない。
+# runner コンテナで ~/src だけを付けて動き、youkan のホーム（AI のログイン情報）は見えない。
+# mise は runner だけが使える（youkan がリポジトリの mise.toml のフックを動かさないため）。
+RUN useradd -M -u 1001 -U -d /home/runner -s /bin/bash runner \
+ && install -d -m 0755 /etc/devbox /etc/devbox/no-hooks \
+ && chown root:runner /usr/local/bin/mise \
+ && chmod 0750 /usr/local/bin/mise
+
 COPY sshd_config /etc/ssh/sshd_config.d/devbox.conf
 COPY environment /etc/environment
 COPY profile.sh /etc/profile.d/devbox.sh
@@ -79,6 +97,11 @@ COPY tmux.conf /etc/skel/.tmux.conf
 # パッケージの既定の設定を置き換える（`sudo supervisorctl` が -c なしで使える）。
 COPY supervisord.conf /etc/supervisor/supervisord.conf
 COPY hermes-managed.yaml /etc/hermes/config.yaml
+COPY runner/ /etc/devbox/runner/
+# AI に devbox-run を使わせる約束事。どれも root のもので、youkan は変えられない。
+COPY agents/claude-managed-settings.json /etc/claude-code/managed-settings.json
+COPY agents/claude-managed.md /etc/claude-code/CLAUDE.md
+COPY agents/codex-config.toml /etc/codex/config.toml
 COPY --chmod=0755 bin/ /usr/local/bin/
 
 # コンテナの PATH にはホームを入れない。root で動くもの（supervisord、起動スクリプト、probe、kubectl exec）が

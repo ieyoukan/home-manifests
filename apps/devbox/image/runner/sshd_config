@@ -1,0 +1,32 @@
+# runner コンテナの sshd。runner（uid 1001）で動き、root ではない。
+# workspace の devbox-run だけが、Pod の起動のたびに initContainer が作る鍵で入る。
+ListenAddress 127.0.0.1
+Port 2223
+HostKey /tmp/devbox-runner/ssh_host_ed25519_key
+PidFile /tmp/devbox-runner/sshd.pid
+AuthorizedKeysFile /etc/devbox-runner/authorized_keys
+AllowUsers runner
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+# root で動かないので、ファイルの持ち主の確認は使えない（鍵は root のファイルを読み取り専用で付けている）。
+StrictModes no
+PermitTTY yes
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitUserRC no
+PermitUserEnvironment no
+PrintMotd no
+PrintLastLog no
+ClientAliveInterval 60
+AcceptEnv TERM COLORTERM
+
+# sshd の SetEnv は最初の 1 行だけが効く（2 行目以降は無視される）ので、1 行に並べる。
+#   npm:  インストールスクリプトを動かさない。公開から 3 日たっていない版を入れない。グローバルは runner のホームに入れる。
+#   pnpm: 公開から 3 日（4320 分）たっていない版を入れない（~/.config/pnpm にも書く。devbox-runner）。
+#   mise: リポジトリの mise.toml を信頼する（runner はログイン情報を持たない）。既定のツールは /etc/devbox/runner/mise.toml。
+SetEnv PATH=/home/runner/.local/bin:/home/runner/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TZ=Asia/Tokyo EDITOR=vim NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_MIN_RELEASE_AGE=3 NPM_CONFIG_PREFIX=/home/runner/.local npm_config_minimum_release_age=4320 pnpm_config_minimum_release_age=4320 MISE_TRUSTED_CONFIG_PATHS=/home/youkan/src MISE_YES=1 MISE_GLOBAL_CONFIG_FILE=/etc/devbox/runner/mise.toml

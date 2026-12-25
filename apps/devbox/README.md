@@ -6,7 +6,7 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 ## 構成
 
-作業はすべて `workspace` コンテナで動く。どの入口から入っても、同じ `/`・`/tmp`・ツール・ホームを使う。イメージは `ghcr.io/ieyoukan/home-manifests/devbox`（Ubuntu 24.04）で、ホーム `/home/youkan` は PVC（`devbox-data`、proxmox-data、30Gi）。
+作業は `workspace` コンテナで動く。どの入口から入っても、同じ `/`・`/tmp`・ツール・ホームを使う。プロジェクトのコード（npm install、テスト、ビルド、dev サーバー）だけは、ログイン情報を読めない `runner` コンテナで動かす（[プロジェクトのコードは runner で動かす](#プロジェクトのコードは-runner-で動かす)）。イメージは `ghcr.io/ieyoukan/home-manifests/devbox`（Ubuntu 24.04）で、ホーム `/home/youkan` は PVC（`devbox-data`、proxmox-data、30Gi）。
 
 | コンテナ | 動かすもの | 入口 |
 |---|---|---|
@@ -14,10 +14,11 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 | | sshd（root、鍵認証だけ）。Zed Remote、SSH、tmux、Zed の外部エージェント（Claude Agent、Hermes） | NodePort `30022`（LAN）。外からは anko を経由する |
 | | code-server（youkan、パスワード認証、`127.0.0.1:8080`）。端末と拡張機能もここで動く | access-proxy から |
 | | Hermes の gateway（youkan）。Webapp（ブラウザで使う Hermes、`127.0.0.1:9120`）と、設定したときは Discord | access-proxy-hermes から、Discord |
+| `runner` | プロジェクトのコードを動かす別のユーザー（uid 1001、root ではない、sudo なし）。PVC のうち `~/src` だけを付ける。sshd（runner で動く、`127.0.0.1:2223`） | workspace の `devbox-run` |
 | `access-proxy` | Cloudflare Access の JWT を検査し、通ったものだけを code-server に渡す（uid 65534、読み取り専用、PVC なし） | `devbox-code:8080`（→ 8081）。公開は `devbox-public` の Ingress（`code.youkan.uk`） |
 | `access-proxy-hermes` | 同じく Hermes の Webapp に渡す。Access のアプリ（`ACCESS_AUD`）だけが違う | `devbox-hermes:9120`（→ 8082）。公開は `devbox-public` の Ingress（`hermes.youkan.uk`） |
 
-- イメージに入れるのは Git・Go・Node.js・gh・code-server・tmux などのシステムのツールだけ。版と sha256 は `image/Dockerfile` に書く。
+- イメージに入れるのは Git・Go・Node.js・gh・code-server・tmux・mise などのシステムのツールだけ。版と sha256 は `image/Dockerfile` に書く。mise は runner だけが使える。
 - Claude Code・Codex・Hermes はホームに入れる（`devbox-setup`）。ログイン、自動更新、Hermes の記憶・スキル・セッション（`~/.hermes`）は PVC に残る。
 - SSH・Zed・code-server の端末は同じコンテナなので、SSH で始めた tmux のセッションに code-server の端末から `tmux attach` で入れる。
 - リポジトリは `~/src/<名前>` に置く（Mac の `~/Documents/GitHub/<名前>` に対応する）。
@@ -33,6 +34,7 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 - `gh auth login` には、必要なリポジトリだけに絞った fine-grained token を使う。本番の管理者権限を持つトークンを置かない。
 - Hermes の Webapp も 3 段で守る。Cloudflare Access のログイン、access-proxy-hermes による JWT の検査、Hermes のパスワード（`hermes webapp password`）。パスワードを決めるまで、Hermes は Webapp を出さない。
 - code-server と Hermes の gateway は no_new_privs で動かす。code-server の端末と、Hermes の Webapp と Discord から頼んだ作業は sudo できない（Web と Discord の入口から root にならない）。sudo できるのは SSH と Zed の端末だけ。
+- プロジェクトのコード（npm や pnpm の依存、テスト、ビルド）は runner で動かす。乗っ取られた依存が動いても、youkan のホーム（Claude・Codex・Hermes・GitHub のログイン情報、シェルの設定、ツール）には届かない。詳しくは「[プロジェクトのコードは runner で動かす](#プロジェクトのコードは-runner-で動かす)」。
 - code-server のパスワードは Secret をファイルとして付け（root だけが読める）、code-server のプロセスにだけ渡す。code-server は端末や拡張機能の環境に渡さない。同じ youkan で動く AI は code-server のプロセスの環境を読めるが、もとから同じホームを共有しているので、増える権限は小さい。
 
 ## 初回セットアップ
@@ -175,9 +177,85 @@ claude stop <id>                      # 止める（claude rm <id> で一覧か�
 hermes.youkan.uk・Hermes Desktop・Discord・Zed（「Hermes (devbox)」）・`hermes` から頼む。Hermes は組み込みのスキル（`claude-code`、`codex`）で Claude Code や Codex を workspace で動かす（対話のときは tmux の中で動かす）。先に `hermes model` でモデルと認証を設定する。
 
 - devbox の作業場所（リポジトリは `~/src/<名前>`、そこを直接読み書きしてよいこと、使えるコマンド、push は頼まれたときだけ）は、イメージの `/etc/hermes/config.yaml` の `agent.system_prompt` で、どの入口の会話にも伝える。`/personality` で人格を選んだ会話では、こちらの代わりに人格が使われる。
-- `~/src` のリポジトリは Hermes のプロジェクトにも登録する。Webapp と Desktop の横の一覧でプロジェクトを選んで会話を始めると、そのリポジトリで作業し、リポジトリの `AGENTS.md` や `CLAUDE.md` も読む。新しく clone したものは `hermes project create <名前> ~/src/<名前>` で足す（Hermes にも、そうするよう伝えてある）。一覧から外すときは `hermes project archive <名前>`。
+- `~/src` のリポジトリは Hermes のプロジェクトにも登録する。Webapp と Desktop の横の一覧でプロジェクトを選んで会話を始めると、そのリポジトリで作業し、リポジトリの `AGENTS.md` や `CLAUDE.md` も読む。新しいものは `devbox-clone` で clone すると登録される（ほかの方法で clone したものは `hermes project create <名前> ~/src/<名前>`）。一覧から外すときは `hermes project archive <名前>`。
 
 code-server の端末、Hermes の Webapp と Discord から始めた作業は sudo できない（no_new_privs）。
+
+## プロジェクトのコードは runner で動かす
+
+npm や pnpm の依存は、乗っ取られることがある（インストールスクリプトや、読み込まれたときに動くコードで、ログイン情報を盗む）。devbox では、プロジェクトのコードを youkan とは別のユーザー `runner` で動かし、乗っ取られた依存が動いても youkan のものに届かないようにする。
+
+```sh
+cd ~/src/<リポジトリ>
+devbox-run pnpm install        # runner で動かす（リポジトリの mise.toml のツールを mise が用意する）
+devbox-run pnpm test
+devbox-run                     # runner のシェル（端末から）
+tmux new -s dev 'devbox-run pnpm dev'   # 長く動かすものは tmux の中で
+devbox-clone <owner/名前>      # 新しいリポジトリを ~/src に clone し、runner が使えるようにする
+devbox-run --reset             # runner を作り直す（動いているものを止め、runner のホームを空にする）
+```
+
+**runner からできること・できないこと**
+
+| | runner |
+|---|---|
+| `~/src` の作業ツリー | 読み書きできる（ACL。runner が作ったファイルも youkan が書ける） |
+| `~/src/*/.git` | 読めるが書けない（フックや設定を書き換えられない） |
+| youkan のホーム（`~/.claude`、`~/.codex`、`~/.hermes`、`~/.config/gh`、`~/.ssh`、シェルの設定、`~/.local/bin`） | 見えない（コンテナに付いていない） |
+| 家の LAN・クラスタ | 出られない（Pod の NetworkPolicy） |
+| インターネット | 出られる（パッケージを取るため） |
+| `127.0.0.1` の code-server と Hermes の Webapp | 届く（同じ Pod） |
+
+**仕組み**
+
+- runner コンテナは PVC のうち `home/src` だけを `/home/youkan/src` に付ける。パスは workspace と同じなので、`devbox-run` は今いるフォルダーのままコマンドを動かす。
+- `devbox-run` は、runner コンテナの sshd（runner で動く、`127.0.0.1:2223`）に鍵で入る。鍵は Pod の起動のたびに initContainer が作り直し、秘密鍵は youkan のホーム（`~/.ssh/devbox-runner`）に、公開鍵は runner にだけ置く。
+- runner のホーム（mise が入れた Node や pnpm、キャッシュ）は PVC の `runner-home` にあり、Pod を作り直すたびに initContainer が空にする。汚染されても次の起動で消える。
+- runner では、npm はインストールスクリプトを動かさず（`ignore-scripts`）、公開から 3 日たっていない版を入れない（`min-release-age`）。pnpm も公開から 3 日（`minimumReleaseAge`）たっていない版を入れず、以前より信頼の根拠が弱い版を拒む（`trustPolicy: no-downgrade`）。依存のインストールスクリプトは、pnpm 10 以降の既定で、許したものしか動かない。どうしても新しい版が要るときは、理由を確かめてから、そのコマンドだけで設定を外す（例: `devbox-run npm install <pkg> --min-release-age=0`）。
+- `~/src` の権限は `devbox-src-fix` が整える（起動のたびに initContainer がすべてに実行し、`devbox-clone` も clone の直後に実行する）。作業ツリーは runner と youkan に ACL で読み書きを許し、`.git` は ACL を外して youkan だけが書けるようにする。`~/src` そのものには既定の ACL をつけないので、`devbox-clone` を使わずに clone したものは、直すまで runner から書けない。
+- runner は作業ツリーに書けるので、`.git` をすり替えて youkan の git に `core.fsmonitor` やフックを実行させることができてしまう。イメージの `/usr/local/bin/git` が `/usr/bin/git` の前にあり、youkan が `~/src` で git を使うときは、使われる `.git` が youkan だけのもの（持ち主が youkan、ACL がない、ほかの人が書けない）かを確かめる。だめなら「信頼できない .git」と言って止まる。
+- AI には `devbox-run` を使わせる。Hermes（`/etc/hermes/config.yaml`）・Claude Code（`/etc/claude-code/CLAUDE.md`、`managed-settings.json`）・Codex（`/etc/codex/config.toml`）に、決まりを書いた。Hermes と Claude Code では、npm・pnpm・node・make などを youkan のまま動かすと拒否される。いずれも root のファイルで、youkan からは変えられない。
+
+- git の入口は、設定が作業ツリーのファイルを include していれば止まる。`core.hooksPath` が作業ツリーを指していれば（`.githooks`、husky など）、フックを動かさない（フックは作業ツリーのスクリプトを動かすことが多い）。home-manifests の秘密の検査は、devbox では commit のときに動かず、CI と GitHub の push protection で止める。
+- Pod の起動時の `devbox-src-fix` は、持ち主が youkan でない `.git`、中に youkan 以外のファイルがある `.git`、ACL のついた `.git` を直さない（runner が作ったものを youkan のものにしない）。ACL のついた `.git` は、中身を確かめてから `devbox-src-fix <リポジトリ>` で直す。
+- Claude Code は、リポジトリの `.claude/settings.json` のフックを動かさない（`allowManagedHooksOnly`）。
+
+**残るおそれ**
+
+runner の中で、devbox を狙って作られたものが動いたときは、次の道で youkan に届きうる。ありふれた盗みの手口（インストールスクリプト、読み込まれたときにホームの鍵を探す）は防げるが、狙い撃ちは減らせるだけ。
+
+- youkan のツールが作業ツリーのコードを動かす。エディターの ESLint・Prettier・TypeScript のプラグイン（Zed と code-server が `node_modules` から読み込む）、youkan のまま動かした `make` やスクリプト、Claude Code が承認済みとして動かすリポジトリの `.mcp.json` のサーバー（runner が中身を書き換えられる）。
+- git の入口が確かめてから本物の git が `.git` を開くまでのあいだに、runner が `.git` をすり替える（競争）。`/usr/bin/git` を直接使うツールは、入口を通らない。
+- runner は作業ツリーのファイルを書き換えられる。乗っ取られた依存がソースコードに何かを足すと、`git diff` に出る。commit する前に差分を見る。
+- runner は作業ツリーの `.env` などを読める（dev サーバーに要るため）。リポジトリに置く秘密は、乗っ取られた依存に読まれる前提で、開発用のものだけにする。
+- runner から `127.0.0.1` の code-server と Hermes の Webapp に届く。それぞれのパスワードで守る。
+- youkan のまま（`devbox-run` を通さずに）プロジェクトのコードを動かすと、この守りは効かない。Hermes と Claude Code の拒否は主なコマンドだけで、すべては防げない。
+
+## 汚染されたかもしれないとき
+
+**runner だけ（`devbox-run` で動かしたもの）**
+
+1. `devbox-run --reset` で runner を作り直す（動いているものが止まり、runner のホームが空になる）。
+2. 疑わしいリポジトリで `git status` と `git diff` を見て、身に覚えのない変更を戻す。依存は消して入れ直す（`devbox-run rm -rf node_modules`、`devbox-run pnpm install`）。
+3. 作業ツリーの `.env` などに置いた開発用の秘密を作り直す。
+
+**youkan まで（youkan のままプロジェクトのコードを動かした、身に覚えのないプロセスやファイルがある）**
+
+ホームを捨てて作り直す。
+
+1. 先にログインを無効にする。Claude（claude.ai の設定で、devbox のセッションを取り消す）、OpenAI（Codex）、GitHub（devbox のトークンを消す）、Hermes のモデルの鍵、Discord の Bot のトークン、Hermes の Webapp と code-server のパスワード。
+2. 残したい作業を、汚染されていないことを確かめてから push する（確かめられないものは捨てる）。
+3. 新しいホームで Pod を作り直す。PV は Retain なので、古いディスクは調べるために残る。
+
+   ```sh
+   kubectl --context k3s-1 -n devbox delete pvc devbox-data --wait=false
+   kubectl --context k3s-1 -n devbox delete pod -l app=devbox
+   ```
+
+   PVC は Pod が止まってから消える。Argo CD（selfHeal）が新しい PVC を作り、新しい Pod が空のホームで起動する。
+4. 新しい PV の名前を `pv-retain.yaml` に書いて push する（古い名前のままだと、新しいディスクが Retain にならない）。
+5. 「[初回セットアップ](#初回セットアップ)」をやり直す（`devbox-setup`、ログイン、`devbox-clone`）。
+6. 古い PV（`Released`）は、調べ終わったら消す。
 
 ## パスワードの更新
 

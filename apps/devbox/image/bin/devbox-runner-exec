@@ -1,0 +1,46 @@
+#!/bin/bash
+# runner の中で、devbox-run から頼まれたコマンドを動かす（runner の sshd から呼ばれる）。
+#   devbox-runner-exec <フォルダー> [コマンド...]   そのフォルダーで mise exec を通して動かす（コマンドがなければシェル）
+#   devbox-runner-exec --reset                     runner のホームと /tmp を空にし、コンテナを起動し直す
+set -uo pipefail
+
+SRC=/home/youkan/src
+
+if [ "${1:-}" = --reset ]; then
+  find "$HOME" -mindepth 1 -delete 2>/dev/null
+  find /tmp -mindepth 1 ! -path /tmp/devbox-runner ! -path '/tmp/devbox-runner/*' -delete 2>/dev/null
+  # PID 1（tini）を止めると sshd も止まり、kubelet がコンテナを起動し直す。runner のプロセスはすべて止まる。
+  kill -TERM 1
+  exit 0
+fi
+
+dir=${1:?usage: devbox-runner-exec <dir> [command...]}
+shift
+here=$(realpath -e -- "$dir") || exit 2
+case $here/ in
+  "$SRC"/?*) ;;
+  *)
+    echo "devbox-run: $dir は ~/src の中ではない" >&2
+    exit 2
+    ;;
+esac
+rel=${here#"$SRC"/}
+repo=$SRC/${rel%%/*}
+cd "$here" || exit 2
+if [ $# -eq 0 ]; then
+  set -- bash -l
+fi
+
+marker=$(mktemp /tmp/devbox-run.XXXXXX)
+# Ctrl-C はコマンドにだけ届け、このあとの片付けは続ける（ハンドラーは exec で既定に戻るので、子は止まる）。
+trap : INT
+mise exec -- "$@"
+status=$?
+trap - INT
+
+# runner が作ったり書き換えたりしたファイルを youkan も書けるようにする。npm などが chmod すると ACL の mask が
+# 狭まり、youkan の編集（エディターや AI の書き込み）が拒否されるため。node_modules と .git は触らない。
+find "$repo" \( -name node_modules -o -name .git \) -prune -o -user "$(id -u)" -cnewer "$marker" -print0 2>/dev/null |
+  xargs -0r setfacl -P -m u:1000:rwX,m::rwX 2>/dev/null
+rm -f "$marker"
+exit "$status"
