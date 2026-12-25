@@ -146,6 +146,8 @@ access-proxy が拒否した理由はログに出る（トークンの値は出�
 
 Webapp の設定（`127.0.0.1:9120`、公開する URL）はイメージの `/etc/hermes/config.yaml`（`image/hermes-managed.yaml`）にあり、ホームの設定では変えられない。画面のファイルは `devbox-setup` が作り（`hermes webapp --build-only`）、以後は `hermes update` が作り直す。すべてのブラウザをサインアウトさせるときは `hermes webapp --sign-out`。
 
+Mac の Hermes Desktop（アプリ）は、URL ではなく SSH でつなぐ。Settings → Connections の「Connect via SSH」で、Host に `devbox` を選ぶ（ほかの欄は空のまま）。Mac の `ssh devbox`（cloudflared 経由）をそのまま使うので、Access も Webapp のパスワードも通らない。アプリは対話なしで ssh するので、つながらないときは先に端末で `ssh devbox` を一度実行する。
+
 ## AI の作業を共有する
 
 Zed・SSH・code-server の端末は、同じ workspace コンテナで同じホームを使う。どの入口から始めた作業も、ほかの入口から見られる（スマホでは code-server の端末から）。
@@ -170,7 +172,10 @@ claude stop <id>                      # 止める（claude rm <id> で一覧か�
 
 **Hermes**
 
-hermes.youkan.uk・Discord・Zed（「Hermes (devbox)」）・`hermes` から頼む。Hermes は組み込みのスキル（`claude-code`、`codex`）で Claude Code や Codex を workspace で動かす（対話のときは tmux の中で動かす）。先に `hermes model` でモデルと認証を設定する。
+hermes.youkan.uk・Hermes Desktop・Discord・Zed（「Hermes (devbox)」）・`hermes` から頼む。Hermes は組み込みのスキル（`claude-code`、`codex`）で Claude Code や Codex を workspace で動かす（対話のときは tmux の中で動かす）。先に `hermes model` でモデルと認証を設定する。
+
+- devbox の作業場所（リポジトリは `~/src/<名前>`、そこを直接読み書きしてよいこと、使えるコマンド、push は頼まれたときだけ）は、イメージの `/etc/hermes/config.yaml` の `agent.system_prompt` で、どの入口の会話にも伝える。`/personality` で人格を選んだ会話では、こちらの代わりに人格が使われる。
+- `~/src` のリポジトリは Hermes のプロジェクトにも登録する。Webapp と Desktop の横の一覧でプロジェクトを選んで会話を始めると、そのリポジトリで作業し、リポジトリの `AGENTS.md` や `CLAUDE.md` も読む。新しく clone したものは `hermes project create <名前> ~/src/<名前>` で足す（Hermes にも、そうするよう伝えてある）。一覧から外すときは `hermes project archive <名前>`。
 
 code-server の端末、Hermes の Webapp と Discord から始めた作業は sudo できない（no_new_privs）。
 
