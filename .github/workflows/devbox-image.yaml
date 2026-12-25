@@ -58,6 +58,7 @@ jobs:
             sleep 1
             test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18081/)" = 503
             tmux -V
+            gitleaks version
             test "$(id -u youkan)" = 1000
             test ! -e /etc/ssh/ssh_host_ed25519_key
             DEVBOX_DATA=/tmp/data devbox-init

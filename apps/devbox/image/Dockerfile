@@ -11,6 +11,9 @@ ARG CODE_SERVER_VERSION=4.151.0
 ARG CODE_SERVER_SHA256=e1b6f213383e0c5021ee5652a68769b99879fbdcc01cc0eac01a16967143be01
 ARG GH_VERSION=2.108.0
 ARG GH_SHA256=76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed01b7f
+# 公開リポジトリの pre-commit（scripts/check-secrets.py）が使う。
+ARG GITLEAKS_VERSION=8.30.1
+ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 ARG DEV_USER=youkan
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -53,6 +56,11 @@ RUN curl -fsSLo /tmp/code-server.deb "https://github.com/coder/code-server/relea
  && apt-get update \
  && apt-get install -y --no-install-recommends /tmp/code-server.deb /tmp/gh.deb \
  && rm -rf /var/lib/apt/lists/* /tmp/*.deb
+
+RUN curl -fsSLo /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+ && echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c - \
+ && tar -C /usr/local/bin --no-same-owner -xzf /tmp/gitleaks.tgz gitleaks \
+ && rm /tmp/gitleaks.tgz
 
 # uid 1000 は ubuntu ユーザーが使っているので入れ替える。ホームは PVC で上書きされる。
 # ホスト鍵は公開イメージに残さない（初回起動時に PVC に作る）。
