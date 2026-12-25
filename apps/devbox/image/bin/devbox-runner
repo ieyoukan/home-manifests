@@ -24,4 +24,10 @@ minimumReleaseAge: 4320
 trustPolicy: no-downgrade
 EOF
 
+# runner の git は、持ち主が youkan のリポジトリも読む（ビルドが git rev-parse などを使う）。.git には書けない。
+cat > "$HOME/.gitconfig" <<'EOF'
+[safe]
+	directory = *
+EOF
+
 exec /usr/sbin/sshd -D -e -f /etc/devbox/runner/sshd_config

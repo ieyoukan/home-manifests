@@ -100,7 +100,8 @@ jobs:
             supervisorctl shutdown
             # runner（プロジェクトのコードを動かす別のユーザー）。1 つのコンテナで Pod の形をまねる。
             test "$(stat -c "%U:%G %a" /usr/local/bin/mise)" = "root:runner 750"
-            if setpriv --reuid=1000 --regid=1000 --clear-groups mise --version; then exit 1; fi
+            # setpriv は root の権限を残したまま次を起動するので、シェルを挟んで youkan として実行を試す。
+            if setpriv --reuid=1000 --regid=1000 --clear-groups sh -c "mise --version"; then exit 1; fi
             jq -e ".permissions.deny | index(\"Bash(npm:*)\")" /etc/claude-code/managed-settings.json
             test -s /etc/claude-code/CLAUDE.md
             grep -q "^developer_instructions" /etc/codex/config.toml
@@ -139,6 +140,21 @@ jobs:
             yk devbox-run sh -c "mv .git .git-real && mv lib .git"
             if yk git status; then exit 1; fi
             yk sh -c "mv .git lib && mv .git-real .git"
+            yk git status --short
+            # Pod の起動時の devbox-src-fix は、runner が作った .git を youkan のものにしない。
+            if devbox-src-fix; then exit 1; fi
+            if yk git -C sub status; then exit 1; fi
+            # core.hooksPath が作業ツリー（runner が書ける）を指していたら、フックを動かさない。
+            yk devbox-run sh -c "mkdir .githooks && printf \"#!/bin/sh\ntouch /tmp/hook-ran\n\" > .githooks/pre-commit && chmod 755 .githooks/pre-commit"
+            yk git config core.hooksPath .githooks
+            yk sh -c "echo b > b && git add b && git -c user.name=t -c user.email=t@example.com commit -qm b"
+            test ! -e /tmp/hook-ran
+            yk git config --unset core.hooksPath
+            # 作業ツリーのファイルを include した設定は使わない。
+            yk devbox-run sh -c "printf \"[x]\n\ty = 1\n\" > inc"
+            yk git config include.path ../inc
+            if yk git status; then exit 1; fi
+            yk /usr/bin/git config --unset include.path
             yk git status --short
             # ~/src の外の git はそのまま通す。
             yk git -C /tmp init -q plain && yk git -C /tmp/plain status --short

@@ -204,7 +204,7 @@ devbox-run --reset             # runner を作り直す（動いているもの�
 | youkan のホーム（`~/.claude`、`~/.codex`、`~/.hermes`、`~/.config/gh`、`~/.ssh`、シェルの設定、`~/.local/bin`） | 見えない（コンテナに付いていない） |
 | 家の LAN・クラスタ | 出られない（Pod の NetworkPolicy） |
 | インターネット | 出られる（パッケージを取るため） |
-| `127.0.0.1` の code-server と Hermes の Webapp | 届く（同じ Pod）。それぞれのパスワードで守る |
+| `127.0.0.1` の code-server と Hermes の Webapp | 届く（同じ Pod） |
 
 **仕組み**
 
@@ -216,10 +216,19 @@ devbox-run --reset             # runner を作り直す（動いているもの�
 - runner は作業ツリーに書けるので、`.git` をすり替えて youkan の git に `core.fsmonitor` やフックを実行させることができてしまう。イメージの `/usr/local/bin/git` が `/usr/bin/git` の前にあり、youkan が `~/src` で git を使うときは、使われる `.git` が youkan だけのもの（持ち主が youkan、ACL がない、ほかの人が書けない）かを確かめる。だめなら「信頼できない .git」と言って止まる。
 - AI には `devbox-run` を使わせる。Hermes（`/etc/hermes/config.yaml`）・Claude Code（`/etc/claude-code/CLAUDE.md`、`managed-settings.json`）・Codex（`/etc/codex/config.toml`）に、決まりを書いた。Hermes と Claude Code では、npm・pnpm・node・make などを youkan のまま動かすと拒否される。いずれも root のファイルで、youkan からは変えられない。
 
+- git の入口は、設定が作業ツリーのファイルを include していれば止まる。`core.hooksPath` が作業ツリーを指していれば（`.githooks`、husky など）、フックを動かさない（フックは作業ツリーのスクリプトを動かすことが多い）。home-manifests の秘密の検査は、devbox では commit のときに動かず、CI と GitHub の push protection で止める。
+- Pod の起動時の `devbox-src-fix` は、持ち主が youkan でない `.git`、中に youkan 以外のファイルがある `.git`、ACL のついた `.git` を直さない（runner が作ったものを youkan のものにしない）。ACL のついた `.git` は、中身を確かめてから `devbox-src-fix <リポジトリ>` で直す。
+- Claude Code は、リポジトリの `.claude/settings.json` のフックを動かさない（`allowManagedHooksOnly`）。
+
 **残るおそれ**
 
+runner の中で、devbox を狙って作られたものが動いたときは、次の道で youkan に届きうる。ありふれた盗みの手口（インストールスクリプト、読み込まれたときにホームの鍵を探す）は防げるが、狙い撃ちは減らせるだけ。
+
+- youkan のツールが作業ツリーのコードを動かす。エディターの ESLint・Prettier・TypeScript のプラグイン（Zed と code-server が `node_modules` から読み込む）、youkan のまま動かした `make` やスクリプト、Claude Code が承認済みとして動かすリポジトリの `.mcp.json` のサーバー（runner が中身を書き換えられる）。
+- git の入口が確かめてから本物の git が `.git` を開くまでのあいだに、runner が `.git` をすり替える（競争）。`/usr/bin/git` を直接使うツールは、入口を通らない。
 - runner は作業ツリーのファイルを書き換えられる。乗っ取られた依存がソースコードに何かを足すと、`git diff` に出る。commit する前に差分を見る。
 - runner は作業ツリーの `.env` などを読める（dev サーバーに要るため）。リポジトリに置く秘密は、乗っ取られた依存に読まれる前提で、開発用のものだけにする。
+- runner から `127.0.0.1` の code-server と Hermes の Webapp に届く。それぞれのパスワードで守る。
 - youkan のまま（`devbox-run` を通さずに）プロジェクトのコードを動かすと、この守りは効かない。Hermes と Claude Code の拒否は主なコマンドだけで、すべては防げない。
 
 ## 汚染されたかもしれないとき

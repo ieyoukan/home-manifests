@@ -86,6 +86,7 @@ RUN userdel -r ubuntu \
 # runner コンテナで ~/src だけを付けて動き、youkan のホーム（AI のログイン情報）は見えない。
 # mise は runner だけが使える（youkan がリポジトリの mise.toml のフックを動かさないため）。
 RUN useradd -M -u 1001 -U -d /home/runner -s /bin/bash runner \
+ && install -d -m 0755 /etc/devbox /etc/devbox/no-hooks \
  && chown root:runner /usr/local/bin/mise \
  && chmod 0750 /usr/local/bin/mise
 

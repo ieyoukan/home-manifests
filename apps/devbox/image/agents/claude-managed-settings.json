@@ -1,4 +1,5 @@
 {
+  "allowManagedHooksOnly": true,
   "permissions": {
     "deny": [
       "Bash(npm:*)",

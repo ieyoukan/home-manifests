@@ -40,7 +40,7 @@ trap - INT
 
 # runner が作ったり書き換えたりしたファイルを youkan も書けるようにする。npm などが chmod すると ACL の mask が
 # 狭まり、youkan の編集（エディターや AI の書き込み）が拒否されるため。node_modules と .git は触らない。
-find "$repo" \( -name node_modules -o -name .git \) -prune -o -user "$(id -u)" -newer "$marker" -print0 2>/dev/null |
+find "$repo" \( -name node_modules -o -name .git \) -prune -o -user "$(id -u)" -cnewer "$marker" -print0 2>/dev/null |
   xargs -0r setfacl -P -m u:1000:rwX,m::rwX 2>/dev/null
 rm -f "$marker"
 exit "$status"

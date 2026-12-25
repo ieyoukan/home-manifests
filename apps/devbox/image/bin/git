@@ -4,8 +4,13 @@
 # .git をすり替えたりして、youkan の git に core.fsmonitor やフックを実行させることができてしまう。
 # youkan が ~/src の中で git を使うときは、使われる .git が youkan だけのもの（持ち主が youkan、ACL がない、
 # ほかの人が書けない）であることを確かめてから本物の git を動かす。それ以外はそのまま渡す。
+# 設定が作業ツリーのファイルを include していれば止める。core.hooksPath が作業ツリーを指していれば、フックを動かさない。
+# 確かめてから git が開くまでのあいだに runner がすり替えること（競争）までは防げない。README の「残るおそれ」を参照。
 REAL=/usr/bin/git
 SRC=/home/youkan/src
+NO_HOOKS=/etc/devbox/no-hooks
+cfgdir=  # 設定とフックが読まれる .git（git worktree なら本体の .git）
+top=     # 作業ツリーの一番上（--git-dir のときはわからない）
 
 [[ $EUID == 1000 ]] || exec "$REAL" "$@"
 
@@ -40,11 +45,13 @@ trusted() {
 check_gitdir() {
   local d=$1 common
   trusted "$d" "$d/config" "$d/hooks" "$d/commondir" || refuse "$d" "$why"
+  cfgdir=$d
   # git worktree の .git は本体の .git を commondir で指す。設定とフックは本体のものが使われる。
   if [[ -f $d/commondir ]]; then
     common=$(<"$d/commondir")
     [[ $common == /* ]] || common=$d/$common
     trusted "$common" "$common/config" "$common/hooks" || refuse "$common" "$why"
+    cfgdir=$common
   fi
 }
 
@@ -88,6 +95,40 @@ while (( i < ${#args[@]} )); do
   (( i++ ))
 done
 
+# 設定が作業ツリー（runner が書ける）のファイルを include していないか。フックが作業ツリーにないか。
+# 作業ツリーのフック（.githooks など）は、作業ツリーのスクリプトを動かすことが多いので、フォルダーだけを確かめても足りない。
+check_config() {
+  local c origin p hp
+  c=$(realpath -e -- "$cfgdir") || return 0
+  if grep -qiE '^[[:space:]]*\[include' -- "$c/config" 2>/dev/null; then
+    while IFS=$'\t' read -r origin _; do
+      case $origin in
+        'file:"'*) refuse "$c/config" "include した設定のパスが読めない" ;;
+        file:*) p=$(realpath -m -- "${origin#file:}") ;;
+        *) continue ;;
+      esac
+      case $p/ in
+        "$c"/*) ;;
+        "$SRC"/?*) trusted "$p" || refuse "$p" "include した設定: $why" ;;
+      esac
+    done < <("$REAL" --git-dir="$c" config --list --show-origin --name-only 2>/dev/null)
+  elif ! grep -qis hookspath -- "$c/config" "$HOME/.gitconfig" "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" /etc/gitconfig; then
+    return 0
+  fi
+  hp=$("$REAL" --git-dir="$c" config --get core.hooksPath 2>/dev/null) || return 0
+  case $hp in
+    '~/'*) hp=$HOME/${hp#'~/'} ;;
+    /*) ;;
+    *) hp=${top:-$dir}/$hp ;;
+  esac
+  p=$(realpath -m -- "$hp")
+  case $p/ in
+    "$c"/*) ;;
+    "$SRC"/?*) hooks_off=1 ;;
+  esac
+}
+
+hooks_off=
 if [[ -n $gitdir ]]; then
   [[ $gitdir == /* ]] || gitdir=$dir/$gitdir
   case $(realpath -m -- "$gitdir")/ in
@@ -102,6 +143,7 @@ else
   # git と同じく、今のフォルダーから上へ .git を探す。最初に見つかったものを git は使う。
   while [[ $d == "$SRC"/* ]]; do
     if [[ -e $d/.git || -L $d/.git ]]; then
+      top=$d
       check_dotgit "$d/.git"
       break
     fi
@@ -109,4 +151,15 @@ else
   done
 fi
 
+if [[ -n $cfgdir ]]; then
+  check_config
+fi
+if [[ -n $hooks_off ]]; then
+  case ${args[i]-} in
+    commit | merge | push | pull | rebase | am | cherry-pick | revert)
+      echo "git: core.hooksPath が作業ツリー（runner が書ける）を指しているので、devbox ではフックを動かしません。" >&2
+      ;;
+  esac
+  exec "$REAL" -c core.hooksPath="$NO_HOOKS" "$@"
+fi
 exec "$REAL" "$@"

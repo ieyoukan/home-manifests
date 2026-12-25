@@ -25,11 +25,8 @@ PrintLastLog no
 ClientAliveInterval 60
 AcceptEnv TERM COLORTERM
 
-SetEnv PATH=/home/runner/.local/bin:/home/runner/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-SetEnv LANG=C.UTF-8 TZ=Asia/Tokyo EDITOR=vim
-# npm: インストールスクリプトを動かさない。公開から 3 日たっていない版を入れない。グローバルは runner のホームに入れる。
-SetEnv NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_MIN_RELEASE_AGE=3 NPM_CONFIG_PREFIX=/home/runner/.local
-# pnpm: 公開から 3 日（4320 分）たっていない版を入れない（~/.config/pnpm にも書く。devbox-runner）。
-SetEnv npm_config_minimum_release_age=4320 pnpm_config_minimum_release_age=4320
-# mise: リポジトリの mise.toml を信頼する（runner はログイン情報を持たない）。既定のツールは /etc/devbox/runner/mise.toml。
-SetEnv MISE_TRUSTED_CONFIG_PATHS=/home/youkan/src MISE_YES=1 MISE_GLOBAL_CONFIG_FILE=/etc/devbox/runner/mise.toml
+# sshd の SetEnv は最初の 1 行だけが効く（2 行目以降は無視される）ので、1 行に並べる。
+#   npm:  インストールスクリプトを動かさない。公開から 3 日たっていない版を入れない。グローバルは runner のホームに入れる。
+#   pnpm: 公開から 3 日（4320 分）たっていない版を入れない（~/.config/pnpm にも書く。devbox-runner）。
+#   mise: リポジトリの mise.toml を信頼する（runner はログイン情報を持たない）。既定のツールは /etc/devbox/runner/mise.toml。
+SetEnv PATH=/home/runner/.local/bin:/home/runner/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TZ=Asia/Tokyo EDITOR=vim NPM_CONFIG_IGNORE_SCRIPTS=true NPM_CONFIG_MIN_RELEASE_AGE=3 NPM_CONFIG_PREFIX=/home/runner/.local npm_config_minimum_release_age=4320 pnpm_config_minimum_release_age=4320 MISE_TRUSTED_CONFIG_PATHS=/home/youkan/src MISE_YES=1 MISE_GLOBAL_CONFIG_FILE=/etc/devbox/runner/mise.toml
