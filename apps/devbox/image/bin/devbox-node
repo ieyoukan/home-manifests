@@ -1,0 +1,107 @@
+#!/usr/bin/python3 -I
+# Zed が言語サーバーを動かすときの node（devbox の Zed のサーバー側の設定 node.path、/etc/devbox/zed/settings.json）。
+# 言語サーバー（TypeScript、ESLint、Tailwind CSS など）は、プロジェクトの node_modules や JavaScript の設定ファイルを
+# 読み込んで動かす。youkan のまま動かすと、runner が書いたコードを youkan が動かすことになるので、
+# プロジェクトが ~/src の中なら runner で動かす（devbox-run）。プロジェクトは最初の initialize で知る。
+# 言語サーバーでないもの（--stdio がない。node --version、npm など）は、本物の node をそのまま動かす。
+import json
+import os
+import subprocess
+import sys
+import threading
+import urllib.parse
+
+NODE = "/usr/local/bin/node"
+SRC = "/home/youkan/src"
+args = sys.argv[1:]
+
+if "--stdio" not in args:
+    os.execv(NODE, [NODE] + args)
+
+inp = sys.stdin.buffer
+out = sys.stdout.buffer
+
+
+def fail(msg):
+    print(f"devbox-node: {msg}", file=sys.stderr, flush=True)
+    sys.exit(1)
+
+
+def read_message():
+    length = None
+    while True:
+        line = inp.readline()
+        if not line:
+            return None
+        if line in (b"\r\n", b"\n"):
+            break
+        name, _, value = line.decode("ascii", "replace").partition(":")
+        if name.strip().lower() == "content-length":
+            length = int(value.strip())
+    if length is None:
+        fail("LSP のメッセージに Content-Length がない")
+    return inp.read(length)
+
+
+body = read_message()
+if body is None:
+    sys.exit(0)
+msg = json.loads(body)
+root = None
+if msg.get("method") == "initialize":
+    params = msg.get("params") or {}
+    uri = params.get("rootUri") or next(
+        (f.get("uri") for f in params.get("workspaceFolders") or [] if f.get("uri")), None)
+    if uri and uri.startswith("file://"):
+        root = urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+    elif params.get("rootPath"):
+        root = params["rootPath"]
+    # 言語サーバーは processId のプロセス（Zed）が消えると自分を止める。runner からは Zed が見えないので外す。
+    # Zed が止まったときは、入力が閉じて止まる。
+    params["processId"] = None
+    body = json.dumps(msg).encode()
+
+real = os.path.realpath(root or os.getcwd())
+if os.path.isfile(real):
+    real = os.path.dirname(real)
+if (real + "/").startswith(SRC + "/") and real != SRC:
+    cmd, cwd = ["devbox-run", "--no-mise", NODE] + args, real
+elif (SRC + "/").startswith(real.rstrip("/") + "/"):
+    fail(f"{real} は ~/src を含むので、言語サーバーを動かさない（~/src/<リポジトリ> を開いてください）")
+else:
+    # ~/src の外（runner が書けない）のプロジェクトは、youkan のまま動かす。
+    cmd, cwd = [NODE] + args, None
+
+child = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+
+def pump_in():
+    try:
+        child.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        child.stdin.flush()
+        while True:
+            chunk = inp.read1(65536)
+            if not chunk:
+                break
+            child.stdin.write(chunk)
+            child.stdin.flush()
+    except OSError:
+        pass
+    finally:
+        try:
+            child.stdin.close()
+        except OSError:
+            pass
+
+
+threading.Thread(target=pump_in, daemon=True).start()
+try:
+    while True:
+        chunk = child.stdout.read1(65536)
+        if not chunk:
+            break
+        out.write(chunk)
+        out.flush()
+except OSError:
+    child.terminate()
+sys.exit(child.wait())

@@ -220,11 +220,31 @@ devbox-run --reset             # runner を作り直す（動いているもの�
 - Pod の起動時の `devbox-src-fix` は、持ち主が youkan でない `.git`、中に youkan 以外のファイルがある `.git`、ACL のついた `.git` を直さない（runner が作ったものを youkan のものにしない）。ACL のついた `.git` は、中身を確かめてから `devbox-src-fix <リポジトリ>` で直す。
 - Claude Code は、リポジトリの `.claude/settings.json` のフックを動かさない（`allowManagedHooksOnly`）。
 
+**エディターの言語サーバーも runner で動かす**
+
+言語サーバーは、プロジェクトの `node_modules`（TypeScript、ESLint とそのプラグイン、Tailwind CSS など）や JavaScript の設定ファイルを読み込んで動かす。エディターが youkan のまま言語サーバーを動かすと、runner が書いたコードを youkan が動かすことになる。
+
+- **Zed**: devbox のサーバー側の設定（`~/.config/zed/settings.json` → `/etc/devbox/zed/settings.json`）で、言語サーバーを動かす node を `devbox-node` にした。
+  - `devbox-node` は、Zed が最初に送る `initialize` からプロジェクトのフォルダーを知る。`~/src/<リポジトリ>` なら runner で動かす（`devbox-run --no-mise`）。`~/src` の外なら youkan のまま動かす。`~/src` を含むフォルダー（ホームなど）では動かさない。
+  - 対象は Node で動く言語サーバーすべて（vtsls、ESLint、Tailwind CSS、basedpyright、YAML、HTML など）。Zed が入れたものを、そのまま runner で動かす。runner には、Zed の言語サーバーの置き場（`~/.local/share/zed/languages`、`remote_extensions/work`）だけを読み取り専用で付けている。
+  - Prettier は devbox では使わない。Zed 自身の Prettier も、プロジェクトの設定ファイルとプラグインを読み込むため。整形は言語サーバー（vtsls、Biome、ESLint）が runner で行う。
+  - gopls と ruff は youkan のまま動く（プロジェクトのコードを動かさない）。
+- **code-server**: 拡張機能を入れていないので、言語サーバーは組み込みの TypeScript だけ。組み込みの TypeScript（プロジェクトの TypeScript とプラグインを使わない）を使い続ける。タスクを自動で動かさず（`task.allowAutomaticTasks: off`）、信頼していないフォルダーは確かめずに制限モードで開く。この 2 つは、Pod の起動のたびに devbox-init が設定に足す。
+  - 信頼はブラウザーに残る。`~/src` のフォルダーを信頼していたら、コマンドパレットの「Workspaces: Manage Workspace Trust」で外す（信頼すると、`.vscode` の設定が使われる）。
+
+**エディターや AI の設定は youkan だけが書ける**
+
+`.zed`・`.vscode`・`.claude`・`.codex`・`.mcp.json` は、エディターや AI が読んで、youkan のままコマンドを動かしうる（言語サーバーのコマンド、タスク、MCP サーバーなど）。
+
+- `devbox-src-fix` は、これらを `.git` と同じく youkan だけが書けるものにする。どこにあっても対象で、サブフォルダーの中も含む。
+- `devbox-run` は、終わるたびに runner が作ったこれらを `~/.devbox-quarantine/<日時>/` に移して、知らせる。
+
 **残るおそれ**
 
 runner の中で、devbox を狙って作られたものが動いたときは、次の道で youkan に届きうる。ありふれた盗みの手口（インストールスクリプト、読み込まれたときにホームの鍵を探す）は防げるが、狙い撃ちは減らせるだけ。
 
-- youkan のツールが作業ツリーのコードを動かす。エディターの ESLint・Prettier・TypeScript のプラグイン（Zed と code-server が `node_modules` から読み込む）、youkan のまま動かした `make` やスクリプト、Claude Code が承認済みとして動かすリポジトリの `.mcp.json` のサーバー（runner が中身を書き換えられる）。
+- runner が `.zed/settings.json` などを作ってから、`devbox-run` が移すまでのあいだに、Zed が読み込む。Zed はプロジェクトの設定を読む前に信頼を確かめるが、この Mac の Zed は `trust_all_worktrees: true` ですべてを信頼している。runner の中に残ったプロセス（dev サーバーなど）は、`devbox-run` の外でも作れる。
+- youkan のツールが、ほかの形で作業ツリーのコードを動かす。youkan のまま動かした `make` やスクリプト、Node 以外でプロジェクトのコードを動かす言語サーバー（rust-analyzer のビルドスクリプトなど。今は youkan に Rust がないので動かない）。
 - git の入口が確かめてから本物の git が `.git` を開くまでのあいだに、runner が `.git` をすり替える（競争）。`/usr/bin/git` を直接使うツールは、入口を通らない。
 - runner は作業ツリーのファイルを書き換えられる。乗っ取られた依存がソースコードに何かを足すと、`git diff` に出る。commit する前に差分を見る。
 - runner は作業ツリーの `.env` などを読める（dev サーバーに要るため）。リポジトリに置く秘密は、乗っ取られた依存に読まれる前提で、開発用のものだけにする。

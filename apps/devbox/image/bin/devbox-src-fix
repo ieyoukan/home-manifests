@@ -1,7 +1,9 @@
 #!/bin/bash
 # ~/src のリポジトリを、runner（uid 1001）が作業ツリーを読み書きでき、.git は youkan だけが書ける状態にする。
 #   作業ツリー: runner と youkan に ACL で読み書きを許し、新しく作られるファイルにも引き継ぐ（既定の ACL）。
-#   .git:       ほかの人が書けないようにする。持ち主が youkan でないもの、中に youkan 以外のファイルがあるものは、
+#   .git と、エディターや AI の設定（.zed・.vscode・.claude・.codex・.mcp.json。読んで youkan のままコマンドを
+#   動かしうるもの）は、youkan だけが書けるものにする（以下「.git など」）。
+#   .git など:  ほかの人が書けないようにする。持ち主が youkan でないもの、中に youkan 以外のファイルがあるものは、
 #               runner が作ったか書き換えたかもしれないので触らない（git の入口が使うのを拒む）。
 #               ACL がついているもの（runner が書けたもの）は、リポジトリを名指ししたときだけ ACL を外す。
 # 使い方: devbox-src-fix [リポジトリのフォルダー...]（省略すると ~/src のすべて。ACL のついた .git は直さない）
@@ -16,6 +18,9 @@ RUNNER_UID=1001
 DEV_UID=1000
 DIR_ACL="u:$RUNNER_UID:rwx,u:$DEV_UID:rwx,m::rwx,d:u:$RUNNER_UID:rwx,d:u:$DEV_UID:rwx,d:m::rwx"
 FILE_ACL="u:$RUNNER_UID:rwX,u:$DEV_UID:rwX,m::rwX"
+# .git など（runner に書かせないもの）と、ACL をつけないもの。
+PROTECTED=(-name .git -o -name .zed -o -name .vscode -o -name .claude -o -name .codex -o -name .mcp.json)
+SKIP=(-name node_modules -o "${PROTECTED[@]}")
 
 named=1
 if [ $# -eq 0 ]; then
@@ -40,11 +45,11 @@ for r in "$@"; do
     continue
   fi
 
-  # 作業ツリー（.git と node_modules は除く）。runner のファイルに youkan が ACL を変えようとした失敗は無視する。
-  find "$r" \( -name .git -o -name node_modules \) -prune -o -type d -print0 | xargs -0r setfacl -P -m "$DIR_ACL" 2>/dev/null
-  find "$r" \( -name .git -o -name node_modules \) -prune -o -type f -print0 | xargs -0r setfacl -P -m "$FILE_ACL" 2>/dev/null
+  # 作業ツリー（.git などと node_modules は除く）。runner のファイルに youkan が ACL を変えようとした失敗は無視する。
+  find "$r" \( "${SKIP[@]}" \) -prune -o -type d -print0 | xargs -0r setfacl -P -m "$DIR_ACL" 2>/dev/null
+  find "$r" \( "${SKIP[@]}" \) -prune -o -type f -print0 | xargs -0r setfacl -P -m "$FILE_ACL" 2>/dev/null
 
-  # .git（リポジトリの直下と、サブモジュールの .git ファイル）。
+  # .git など（リポジトリの直下と、サブモジュールの .git ファイル、サブフォルダーの設定も）。
   while IFS= read -r -d '' g; do
     if [ -L "$g" ]; then
       echo "devbox-src-fix: $g はシンボリックリンク。中身を確かめて消してください" >&2
@@ -72,6 +77,6 @@ for r in "$@"; do
       echo "devbox-src-fix: $g の権限を直せなかった" >&2
       status=1
     fi
-  done < <(find "$r" -name node_modules -prune -o -name .git -print0 -prune)
+  done < <(find "$r" -name node_modules -prune -o \( "${PROTECTED[@]}" \) -print0 -prune)
 done
 exit $status

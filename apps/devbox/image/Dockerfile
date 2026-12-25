@@ -100,6 +100,8 @@ COPY tmux.conf /etc/skel/.tmux.conf
 COPY supervisord.conf /etc/supervisor/supervisord.conf
 COPY hermes-managed.yaml /etc/hermes/config.yaml
 COPY runner/ /etc/devbox/runner/
+# Zed のサーバー側の設定。言語サーバーを runner で動かす（devbox-node）。devbox-init が ~/.config/zed から指す。
+COPY zed/ /etc/devbox/zed/
 # AI に devbox-run を使わせる約束事。どれも root のもので、youkan は変えられない。
 COPY agents/claude-managed-settings.json /etc/claude-code/managed-settings.json
 COPY agents/claude-managed.md /etc/claude-code/CLAUDE.md

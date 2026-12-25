@@ -1,6 +1,7 @@
 #!/bin/bash
 # runner の中で、devbox-run から頼まれたコマンドを動かす（runner の sshd から呼ばれる）。
-#   devbox-runner-exec <フォルダー> [コマンド...]   そのフォルダーで mise exec を通して動かす（コマンドがなければシェル）
+#   devbox-runner-exec <フォルダー> [--no-mise] [コマンド...]   そのフォルダーで mise exec を通して動かす
+#                                                            （コマンドがなければシェル。--no-mise なら mise を通さない）
 #   devbox-runner-exec --reset                     runner のホームと /tmp を空にし、コンテナを起動し直す
 set -uo pipefail
 
@@ -27,6 +28,11 @@ esac
 rel=${here#"$SRC"/}
 repo=$SRC/${rel%%/*}
 cd "$here" || exit 2
+use_mise=1
+if [ "${1:-}" = --no-mise ]; then
+  use_mise=0
+  shift
+fi
 if [ $# -eq 0 ]; then
   set -- bash -l
 fi
@@ -34,7 +40,11 @@ fi
 marker=$(mktemp /tmp/devbox-run.XXXXXX)
 # Ctrl-C はコマンドにだけ届け、このあとの片付けは続ける（ハンドラーは exec で既定に戻るので、子は止まる）。
 trap : INT
-mise exec -- "$@"
+if [ "$use_mise" = 1 ]; then
+  mise exec -- "$@"
+else
+  "$@"
+fi
 status=$?
 trap - INT
 
