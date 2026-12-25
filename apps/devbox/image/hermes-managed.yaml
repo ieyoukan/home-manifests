@@ -1,0 +1,12 @@
+# devbox の Hermes に重ねる設定（Hermes の managed scope、/etc/hermes/config.yaml）。
+# ユーザーの ~/.hermes/config.yaml より優先され、hermes config では変えられない。
+#
+# gateway が Webapp（ブラウザで使う Hermes）を 127.0.0.1:9120 で出す。外からは access-proxy-hermes
+# （Cloudflare Access の JWT を検査する）を通して hermes.youkan.uk で使う。public_url があるので、
+# Hermes 自身のサインイン（hermes webapp password で決めたパスワード、または
+# hermes webapp --no-open が出す 1 回限りのリンク）も要る。
+webapp:
+  enabled: true
+  host: 127.0.0.1
+  port: 9120
+  public_url: https://hermes.youkan.uk

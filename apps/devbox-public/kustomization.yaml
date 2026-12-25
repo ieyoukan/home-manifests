@@ -1,5 +1,5 @@
-# devbox に code-server の公開（code.youkan.uk）を足す。
-# Cloudflare Access のアプリ（code.youkan.uk、自分だけを許可）を作ってから、Argo CD の devbox アプリをこちらに向ける。
+# devbox に code-server（code.youkan.uk）と Hermes の Webapp（hermes.youkan.uk）の公開を足す。
+# Cloudflare Access のアプリ（それぞれのホスト名、自分だけを許可）を作ってから、Argo CD の devbox アプリをこちらに向ける。
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: devbox

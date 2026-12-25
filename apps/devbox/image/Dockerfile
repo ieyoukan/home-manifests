@@ -70,6 +70,7 @@ COPY profile.sh /etc/profile.d/devbox.sh
 COPY tmux.conf /etc/skel/.tmux.conf
 # パッケージの既定の設定を置き換える（`sudo supervisorctl` が -c なしで使える）。
 COPY supervisord.conf /etc/supervisor/supervisord.conf
+COPY hermes-managed.yaml /etc/hermes/config.yaml
 COPY --chmod=0755 bin/ /usr/local/bin/
 
 # コンテナの PATH にはホームを入れない。root で動くもの（supervisord、起動スクリプト、probe、kubectl exec）が

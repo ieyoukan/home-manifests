@@ -29,3 +29,17 @@ spec:
       protocol: TCP
       port: 8080
       targetPort: access
+---
+# Hermes の Webapp（access-proxy-hermes 経由）。公開は devbox-public の Ingress（Cloudflare Access の後ろ）。
+apiVersion: v1
+kind: Service
+metadata:
+  name: devbox-hermes
+spec:
+  selector:
+    app: devbox
+  ports:
+    - name: http
+      protocol: TCP
+      port: 9120
+      targetPort: access-hermes

@@ -1,8 +1,9 @@
 # 開発用 Workspace。
 # - workspace:    作業はすべてここで動く。supervisord が sshd（Zed Remote、SSH、Zed の外部エージェント）、
-#                 code-server（127.0.0.1:8080、端末と拡張機能）、Hermes の Discord gateway を動かす
-#                 （image/supervisord.conf）。ホームは PVC。
-# - access-proxy: Cloudflare Access の JWT を検査して code-server に渡す（uid 65534、PVC は付けない）
+#                 code-server（127.0.0.1:8080、端末と拡張機能）、Hermes の gateway（Webapp は 127.0.0.1:9120、
+#                 Discord）を動かす（image/supervisord.conf）。ホームは PVC。
+# - access-proxy:        Cloudflare Access の JWT を検査して code-server に渡す（code.youkan.uk、uid 65534、PVC は付けない）
+# - access-proxy-hermes: 同じく Hermes の Webapp に渡す（hermes.youkan.uk）
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -127,6 +128,44 @@ spec:
           readinessProbe:
             tcpSocket:
               port: 8081
+            periodSeconds: 10
+        # Hermes の Webapp の前に置く access-proxy。Access のアプリ（hermes.youkan.uk）が違うだけで、ほかは access-proxy と同じ。
+        # Hermes 側でもサインイン（hermes webapp password）が要る。
+        - name: access-proxy-hermes
+          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
+          imagePullPolicy: Always
+          command: ["/usr/bin/tini", "--", "devbox-access-proxy"]
+          envFrom:
+            - configMapRef:
+                name: devbox-access-hermes
+          env:
+            - name: ACCESS_ALLOWED_EMAILS
+              valueFrom:
+                secretKeyRef:
+                  name: devbox-access-emails
+                  key: ACCESS_ALLOWED_EMAILS
+                  optional: true
+          ports:
+            - name: access-hermes
+              containerPort: 8082
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          readinessProbe:
+            tcpSocket:
+              port: 8082
             periodSeconds: 10
       volumes:
         - name: data

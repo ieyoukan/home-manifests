@@ -8,7 +8,8 @@ spec:
   source:
     repoURL: https://github.com/ieyoukan/home-manifests.git
     targetRevision: main
-    # code-server を code.youkan.uk に公開する（Cloudflare Access と access-proxy の後ろ）。公開をやめるときは apps/devbox に戻す。
+    # code-server を code.youkan.uk に、Hermes の Webapp を hermes.youkan.uk に公開する（Cloudflare Access と access-proxy の後ろ）。
+    # 公開をやめるときは apps/devbox に戻す。
     path: apps/devbox-public
   destination:
     server: https://kubernetes.default.svc
