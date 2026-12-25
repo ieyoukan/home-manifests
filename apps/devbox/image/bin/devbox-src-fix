@@ -22,6 +22,8 @@ if [ $# -eq 0 ]; then
   named=0
   # ~/src そのものには既定の ACL をつけない。ここに直接 clone したものは、直すまで runner から書けない。
   setfacl -k "$SRC" 2>/dev/null || true
+  # runner が ~/src を通り抜けられるようにする（一覧は見せない）。
+  setfacl -m "u:$RUNNER_UID:x" "$SRC" 2>/dev/null || true
   set -- "$SRC"/*/
 fi
 

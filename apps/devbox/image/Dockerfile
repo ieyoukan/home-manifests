@@ -85,7 +85,9 @@ RUN userdel -r ubuntu \
 # runner: プロジェクトのコード（npm install、テスト、ビルド、dev サーバー）を動かす別のユーザー。sudo はない。
 # runner コンテナで ~/src だけを付けて動き、youkan のホーム（AI のログイン情報）は見えない。
 # mise は runner だけが使える（youkan がリポジトリの mise.toml のフックを動かさないため）。
+# runner コンテナでは /home/youkan はイメージのもの（PVC は ~/src だけを下に付ける）。通り抜けだけを許す。
 RUN useradd -M -u 1001 -U -d /home/runner -s /bin/bash runner \
+ && chmod 0711 /home/youkan \
  && install -d -m 0755 /etc/devbox /etc/devbox/no-hooks \
  && chown root:runner /usr/local/bin/mise \
  && chmod 0750 /usr/local/bin/mise
