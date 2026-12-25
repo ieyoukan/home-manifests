@@ -15,7 +15,7 @@ top=     # 作業ツリーの一番上（--git-dir のときはわからない�
 [[ $EUID == 1000 ]] || exec "$REAL" "$@"
 
 refuse() {
-  echo "git: $1 は信頼できない .git です（$2）。" >&2
+  echo "git: $1 は信頼できません（$2）。" >&2
   echo "git: runner が作ったか、runner が書き換えられる状態かもしれません。中身を確かめ、身に覚えがなければ消してください。" >&2
   echo "git: 自分で clone したリポジトリなら devbox-src-fix <リポジトリ> で直せます。" >&2
   exit 128

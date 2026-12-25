@@ -2,8 +2,6 @@
 # - workspace:    作業はすべてここで動く。supervisord が sshd（Zed Remote、SSH、Zed の外部エージェント）、
 #                 code-server（127.0.0.1:8080、端末と拡張機能）、Hermes の gateway（Webapp は 127.0.0.1:9120、
 #                 Discord）を動かす（image/supervisord.conf）。ホームは PVC。
-# - runner:       プロジェクトのコード（npm install、テスト、ビルド、dev サーバー）を動かす別のユーザー（uid 1001）。
-#                 ~/src だけを付け、youkan のホーム（AI のログイン情報）は見えない。workspace の devbox-run が入る。
 # - access-proxy:        Cloudflare Access の JWT を検査して code-server に渡す（code.youkan.uk、uid 65534、PVC は付けない）
 # - access-proxy-hermes: 同じく Hermes の Webapp に渡す（hermes.youkan.uk）
 apiVersion: apps/v1
@@ -48,8 +46,6 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
-            - name: runner-auth
-              mountPath: /runner-auth
       containers:
         - name: workspace
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
@@ -95,44 +91,6 @@ spec:
             - name: code-server-password
               mountPath: /etc/devbox/code-server
               readOnly: true
-        # プロジェクトのコードを動かす別のユーザー（uid 1001、root ではない、sudo なし）。PVC のうち ~/src だけを付けるので、
-        # youkan のホーム（Claude・Codex・Hermes・GitHub のログイン情報）は見えない。作業ツリーは ACL で書けるが、
-        # .git は書けない（devbox-src-fix）。workspace の devbox-run が 127.0.0.1:2223 の sshd（runner で動く）に鍵で入る。
-        # runner のホーム（ツール、キャッシュ）は Pod を作り直すたびに initContainer が空にする。
-        - name: runner
-          image: ghcr.io/ieyoukan/home-manifests/devbox:latest
-          imagePullPolicy: Always
-          command: ["/usr/bin/tini", "--", "devbox-runner"]
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1001
-            runAsGroup: 1001
-            readOnlyRootFilesystem: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          # ノードの requests は埋まりかけているので、requests は小さくして limits で上限を決める。
-          resources:
-            requests:
-              cpu: 50m
-              memory: 128Mi
-            limits:
-              cpu: "4"
-              memory: 6Gi
-          volumeMounts:
-            - name: data
-              subPath: home/src
-              mountPath: /home/youkan/src
-            - name: data
-              subPath: runner-home
-              mountPath: /home/runner
-            # initContainer が作る devbox-run の公開鍵。
-            - name: runner-auth
-              subPath: authorized_keys
-              mountPath: /etc/devbox-runner/authorized_keys
-              readOnly: true
-            - name: runner-tmp
-              mountPath: /tmp
         # Cloudflare Access の JWT（このアプリの AUD、許可したメール）を持つリクエストだけを code-server に渡す。
         # Access の設定を誤っても（アプリがない、Bypass になっている）、Access を通らないリクエストはここで拒否する。
         - name: access-proxy
@@ -213,13 +171,6 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: devbox-data
-        - name: runner-auth
-          emptyDir:
-            medium: Memory
-            sizeLimit: 1Mi
-        - name: runner-tmp
-          emptyDir:
-            sizeLimit: 8Gi
         - name: authorized-keys
           configMap:
             name: devbox-authorized-keys
