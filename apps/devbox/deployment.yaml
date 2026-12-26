@@ -55,13 +55,19 @@ spec:
         - name: workspace
           image: ghcr.io/ieyoukan/home-manifests/devbox:latest
           imagePullPolicy: Always
-          command: ["/usr/bin/tini", "--", "supervisord", "-c", "/etc/supervisor/supervisord.conf"]
+          command: ["/usr/bin/tini", "--", "/bin/sh", "-ec"]
+          args:
+            - |
+              { cat /etc/supervisor/supervisord.conf; printf '\n'; cat /etc/devbox/hermes-admission/supervisor.conf; } >/run/devbox-supervisord.conf
+              exec /usr/bin/supervisord -c /run/devbox-supervisord.conf
           ports:
             - name: ssh
               containerPort: 2222
             # Hermes の API サーバー（Muse 用、Bearer キー認証）。公開は devbox-public の Ingress。
             - name: hermes-api
               containerPort: 8642
+            - name: hermes-admit
+              containerPort: 8643
           env:
             # Hermes の API サーバーを有効化する。キーは ~/.hermes/.env の API_SERVER_KEY。
             - name: API_SERVER_ENABLED
@@ -91,6 +97,9 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 30
           volumeMounts:
+            - name: hermes-admission
+              mountPath: /etc/devbox/hermes-admission
+              readOnly: true
             - name: data
               subPath: home
               mountPath: /home/youkan
@@ -235,6 +244,9 @@ spec:
               port: 8082
             periodSeconds: 10
       volumes:
+        - name: hermes-admission
+          configMap:
+            name: devbox-hermes-admission
         - name: data
           persistentVolumeClaim:
             claimName: devbox-data

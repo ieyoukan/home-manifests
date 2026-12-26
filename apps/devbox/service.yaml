@@ -45,6 +45,19 @@ spec:
       port: 8642
       targetPort: hermes-api
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: devbox-hermes-admission
+spec:
+  selector:
+    app: devbox
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8643
+      targetPort: hermes-admit
+---
 # Hermes の Webapp（access-proxy-hermes 経由）。公開は devbox-public の Ingress（Cloudflare Access の後ろ）。
 apiVersion: v1
 kind: Service
