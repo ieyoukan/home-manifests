@@ -23,6 +23,9 @@ spec:
           port: 8081
         - protocol: TCP
           port: 8082
+        # Hermes の API サーバー（Muse 用）。Bearer キー認証は Hermes 自身が行う。
+        - protocol: TCP
+          port: 8642
   egress:
     - to:
         - namespaceSelector:

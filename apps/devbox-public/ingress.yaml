@@ -33,3 +33,23 @@ spec:
                 name: devbox-hermes
                 port:
                   number: 9120
+---
+# Muse から Hermes にタスクを投げる API（OpenAI 互換）。Cloudflare Access は付けず、
+# Hermes の Bearer キー（~/.hermes/.env の API_SERVER_KEY）だけで守る。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devbox-hermes-api
+spec:
+  ingressClassName: cloudflare
+  rules:
+    - host: hermes-api.youkan.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: devbox-hermes-api
+                port:
+                  number: 8642

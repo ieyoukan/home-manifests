@@ -59,6 +59,9 @@ spec:
           ports:
             - name: ssh
               containerPort: 2222
+            # Hermes の API サーバー（Muse 用、Bearer キー認証）。公開は devbox-public の Ingress。
+            - name: hermes-api
+              containerPort: 8642
           # 以前の workspace・code-server・hermes の 3 コンテナの合計。
           resources:
             requests:

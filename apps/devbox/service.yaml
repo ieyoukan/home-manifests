@@ -30,6 +30,21 @@ spec:
       port: 8080
       targetPort: access
 ---
+# Hermes の API サーバー（Muse 用）。公開は devbox-public の Ingress（hermes-api.youkan.uk、
+# Cloudflare Access なし、Bearer キー認証は Hermes 自身が行う）。
+apiVersion: v1
+kind: Service
+metadata:
+  name: devbox-hermes-api
+spec:
+  selector:
+    app: devbox
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8642
+      targetPort: hermes-api
+---
 # Hermes の Webapp（access-proxy-hermes 経由）。公開は devbox-public の Ingress（Cloudflare Access の後ろ）。
 apiVersion: v1
 kind: Service
