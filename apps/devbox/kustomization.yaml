@@ -11,6 +11,10 @@ resources:
   - networkpolicy.yaml
   - devbox-code-server.enc.yaml
 configMapGenerator:
+  - name: devbox-hermes-admission
+    files:
+      - admission.py=hermes-admission/admission.py
+      - supervisor.conf=hermes-admission/supervisor.conf
   - name: devbox-authorized-keys
     files:
       - authorized_keys

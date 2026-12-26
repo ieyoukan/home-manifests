@@ -26,6 +26,9 @@ spec:
         # Hermes の API サーバー（Muse 用）。Bearer キー認証は Hermes 自身が行う。
         - protocol: TCP
           port: 8642
+        # 同じ Cloudflare コネクタから非同期 API へ。同じ Bearer キーが必要。
+        - protocol: TCP
+          port: 8643
   egress:
     - to:
         - namespaceSelector:

@@ -25,6 +25,7 @@ jobs:
       - run: go -C apps/devbox/image/access-proxy vet ./...
       - run: go -C apps/devbox/image/access-proxy test -race ./...
       - run: bash -n apps/devbox/image/bin/*
+      - run: python3 -B -m unittest discover -s apps/devbox/hermes-admission -v
       - run: kubectl kustomize apps/devbox > /tmp/devbox.yaml
       - run: kubectl kustomize apps/devbox-public > /tmp/devbox-public.yaml
   image:

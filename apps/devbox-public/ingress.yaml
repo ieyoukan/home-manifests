@@ -46,6 +46,13 @@ spec:
     - host: hermes-api.youkan.uk
       http:
         paths:
+          - path: /v1/async-jobs
+            pathType: Prefix
+            backend:
+              service:
+                name: devbox-hermes-admission
+                port:
+                  number: 8643
           - path: /
             pathType: Prefix
             backend:
