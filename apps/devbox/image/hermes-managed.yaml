@@ -11,6 +11,17 @@ webapp:
   port: 9120
   public_url: https://hermes.youkan.uk
 
+# Muse からタスクを投げるための API サーバー（OpenAI 互換、/v1/chat/completions）。
+# hermes-api.youkan.uk で公開し、Cloudflare Access は通さず Bearer キーだけで守る。
+# キーは ~/.hermes/.env の API_SERVER_KEY に置く（16 文字以上。リポジトリには書かない）。
+# キーが無いと API サーバーは起動しない。ターミナルを含む全ツールが使える入口なので、
+# キーは Muse のカスタムコネクタ以外に渡さない。
+gateway:
+  api_server:
+    enabled: true
+    host: 0.0.0.0
+    port: 8642
+
 # どの入口（Webapp・Desktop・Discord・Zed）の会話でも、Hermes の指示の後ろに足される。
 # devbox の作業場所を Hermes に伝える。/personality で人格を選んだ会話では、こちらの代わりに人格が使われる。
 agent:
