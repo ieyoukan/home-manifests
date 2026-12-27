@@ -18,6 +18,8 @@ FastAPI で受け付け、LangGraph の `intake → dispatch → poll → verify
 
 ## API
 
+公開 URL は `https://orchestrator.youkan.uk/runs` です。Cloudflare Ingress で `/runs` とその配下のみを公開し、Cloudflare Access は使わず、アプリの Bearer トークン認証を必須にします。`/metrics` と `/healthz` は公開せず、クラスタ内でのみ使います。
+
 `kubectl -n agent-orchestrator port-forward svc/agent-orchestrator 8080:8080` で手元から確認できます。`/runs` 以下はすべて `Authorization: Bearer …` が必要で、トークン未設定なら `503` です。
 
 | メソッドとパス | 用途 |
@@ -54,4 +56,4 @@ python -B -m unittest discover -s tests -v
 python -B -m tests.test_app  # 実 HTTP で起動し、モック Hermes を使う
 ```
 
-Ingress、台帳の永続化・再起動からの復旧、Hermes の手動停止や承認以外の pending control の操作は対象外です。単一 Pod・単一ワーカーで最大1000件をメモリに保持し、上限で最も古い終了済み run を破棄します。Pod の再起動で台帳・承認待ちの追跡は失われますが、Hermes 側に送信済みの run は停止しません。
+台帳の永続化・再起動からの復旧、Hermes の手動停止や承認以外の pending control の操作は対象外です。単一 Pod・単一ワーカーで最大1000件をメモリに保持し、上限で最も古い終了済み run を破棄します。Pod の再起動で台帳・承認待ちの追跡は失われますが、Hermes 側に送信済みの run は停止しません。
