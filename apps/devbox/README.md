@@ -326,7 +326,7 @@ code-server が答えないあいだは Pod が Ready にならない（SSH は 
 
 ## イメージの更新
 
-`image/Dockerfile` の版と sha256 を変えて main に push すると、GitHub Actions（`devbox-image.yaml`）が `latest` と `sha-<commit>` を push する。Pod は `imagePullPolicy: Always` なので、`kubectl --context k3s-1 -n devbox rollout restart deploy/devbox` で新しいイメージになる。再起動すると実行中の AI のタスクと tmux のセッションは止まる。
+`image/Dockerfile` などの変更を main に入れると、GitHub Actions（`devbox-image.yaml`）が `latest` と `sha-<commit>` を push する。Argo CD Image Updater は `sha-<commit>` を検出し、Argo CD が自動でロールアウトする。Pod が再作成されると実行中の AI タスクと tmux セッションは止まるので、イメージを変更する PR は作業が止まってもよいタイミングでマージする。
 
 ## VM へ移すとき
 

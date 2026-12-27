@@ -29,6 +29,18 @@ spec:
   ignoreDifferences:
     - group: argoproj.io
       kind: Application
+      name: agent-orchestrator
+      namespace: argocd
+      jqPathExpressions:
+        - .spec.source.kustomize.images
+    - group: argoproj.io
+      kind: Application
+      name: devbox
+      namespace: argocd
+      jqPathExpressions:
+        - .spec.source.kustomize.images
+    - group: argoproj.io
+      kind: Application
       name: android-lab
       namespace: argocd
       jqPathExpressions:

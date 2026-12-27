@@ -14,7 +14,7 @@ FastAPI で受け付け、LangGraph の `intake → dispatch → poll → verify
 
 3. 生成された `agent-orchestrator-secrets.enc.yaml` だけを `apps/agent-orchestrator/kustomization.yaml` の `resources` に追加してコミットします。生成物はこの変更に含まれていません。Pod は `agent-orchestrator` namespace の Secret `agent-orchestrator-secrets` と両キーが存在するまで起動しません（`CreateContainerConfigError`）。
 
-初回は main のイメージ公開ジョブが成功してから Pod が起動します。GHCR パッケージが非公開なら、既存の運用に合わせて公開するか、読み取り権限のある `imagePullSecrets` を設定してください。`latest` を更新しても既存 Pod は自動更新されません。新イメージを取り込むには Pod を再作成してください。
+main の公開ジョブが `sha-<commit>` を GHCR に push すると、Argo CD Image Updater が検出し、Argo CD が Pod を自動で更新します。`latest` は自動更新の対象外です。
 
 ## API
 

@@ -3,6 +3,12 @@
 このリポジトリは自宅クラスタ向けの Kubernetes マニフェスト群です。
 Argo CD を使った GitOps 管理のための最小スケルトンを `argocd-apps/` に含めています。
 
+## イメージ更新
+
+- 自作イメージは `apps/argocd/image-updater.yaml` に明示的に登録し、Argo CD Image Updater で自動更新する。agent-orchestrator と devbox は main から公開された `sha-<commit>` だけを追う。
+- 第三者イメージ（DB、サイドカー、Image Updater 自体を含む）は自動更新の対象外。マニフェストまたは Helm の値に具体的なタグを固定し、チャートの既定値で固定される場合はチャートの版を固定する。更新はコミット／PR で行う。
+- write-back は `argocd`。公開 GHCR の読み取りと既存のクラスタ内権限で足り、Git への書き込み資格情報は追加しない。Git にあるタグは初期値で、稼働中のタグは Argo CD の Application で確認する。
+- `bootstrap/apps.yaml` は親 Application 自身の定義なので、変更しても app-of-apps からは同期されない。導入時は管理者が既存の親 Application の設定を保ったまま、追加した `ignoreDifferences` の2項目を反映してから子アプリを同期する。
 
 ## 秘密を入れない
 

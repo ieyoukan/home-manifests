@@ -8,6 +8,28 @@ spec:
   writeBackConfig:
     method: argocd
   applicationRefs:
+    - namePattern: agent-orchestrator
+      images:
+        - alias: agent-orchestrator
+          imageName: ghcr.io/ieyoukan/home-manifests/agent-orchestrator
+          commonUpdateSettings:
+            updateStrategy: newest-build
+            allowTags: "regexp:^sha-[0-9a-f]{40}$"
+          manifestTargets:
+            kustomize:
+              name: ghcr.io/ieyoukan/home-manifests/agent-orchestrator
+
+    - namePattern: devbox
+      images:
+        - alias: devbox
+          imageName: ghcr.io/ieyoukan/home-manifests/devbox
+          commonUpdateSettings:
+            updateStrategy: newest-build
+            allowTags: "regexp:^sha-[0-9a-f]{40}$"
+          manifestTargets:
+            kustomize:
+              name: ghcr.io/ieyoukan/home-manifests/devbox
+
     - namePattern: android-lab
       images:
         - alias: android-lab

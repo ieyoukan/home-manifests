@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: orchestrator
-          image: ghcr.io/ieyoukan/home-manifests/agent-orchestrator:latest
+          image: ghcr.io/ieyoukan/home-manifests/agent-orchestrator:sha-c6f2ea407f4b04da587af2917ebb7156118c6469
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
