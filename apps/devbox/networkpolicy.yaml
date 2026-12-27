@@ -29,6 +29,14 @@ spec:
         # 同じ Cloudflare コネクタから非同期 API へ。同じ Bearer キーが必要。
         - protocol: TCP
           port: 8643
+    # オーケストレーターがクラスタ内から Hermes runs API を呼び出すため、8642 のみ許可する。
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agent-orchestrator
+      ports:
+        - protocol: TCP
+          port: 8642
   egress:
     - to:
         - namespaceSelector:
