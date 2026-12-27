@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agent-orchestrator
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ieyoukan/home-manifests.git
+    targetRevision: HEAD
+    path: apps/agent-orchestrator
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: agent-orchestrator
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
