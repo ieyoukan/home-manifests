@@ -19,6 +19,12 @@ configMapGenerator:
     options:
       annotations:
         grafana_folder: /tmp/dashboards/Home
+  - name: grafana-dashboard-agent-orchestrator
+    files:
+      - agent-orchestrator.json=dashboards/agent-orchestrator.json
+    options:
+      annotations:
+        grafana_folder: /tmp/dashboards/Agents
 
 generatorOptions:
   # ConfigMap の更新を sidecar が検出するので、名前は固定する。
