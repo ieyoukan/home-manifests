@@ -35,4 +35,4 @@ configMapGenerator:
       - ACCESS_PROXY_UPSTREAM=http://127.0.0.1:9120
 images:
   - name: ghcr.io/ieyoukan/home-manifests/devbox
-    newTag: latest
+    newTag: sha-4f0e720038d718298883aa9784fd8ef38270cbc6

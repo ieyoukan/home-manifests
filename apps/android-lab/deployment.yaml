@@ -94,7 +94,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
         - name: gateway
-          image: nginx:1.28-alpine
+          image: nginx:1.28.3-alpine
           command: [nginx, -g, "daemon off;"]
           ports:
             - name: http
