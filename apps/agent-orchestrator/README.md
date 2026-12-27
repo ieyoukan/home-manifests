@@ -25,11 +25,26 @@ FastAPI で受け付け、LangGraph の `intake → dispatch → poll → verify
 | メソッドとパス | 用途 |
 | --- | --- |
 | `POST /runs` | `{"task":"…","purpose":"…","session":"…"}` を受け付け、`202` で `run_id` / `status` を返す。`purpose` と `session` は任意。 |
+| `POST /runs/events` | Muse などが実行状態や heartbeat を報告する。`200` で台帳エントリまたは `{"ok":true}` を返す。 |
 | `GET /runs`, `GET /runs/{id}` | 目的、agent、現在ノード、開始・更新時刻（Unix 秒）、承認待ち、結果要約を返す。 |
 | `POST /runs/{id}/approval` | 承認待ちの `approval` を確認し、`{"choice":"once"}` などを送る。`once` / `session` / `always` / `deny` のうち Hermes が許した選択肢のみ。`approval.request_id` があれば、承認対象の取り違えを防ぐため同じ `request_id` を一緒に送る。 |
 | `GET /metrics`, `GET /healthz` | 認証なし。クラスタ内の Prometheus と Kubernetes プローブ用。 |
 
 承認待ちで通常のポーリングを中断し、承認 API の応答後に再開します。Hermes 側の期限切れや別経路の決着を拾うため、待機中は約1分ごとに状態を再確認します。台帳には目的・結果・承認文面が出るため、トークンの共有は必要な利用者に限ってください。
+
+### 外部エージェントのイベント
+
+既存の Bearer トークンで `POST /runs/events` に JSON を送ります。認証なしは `401`、必須項目の欠落や不正な値は `422` です。
+
+```json
+{"agent":"muse","external_id":"task-42","purpose":"タスク名","status":"running","node":"review","summary":"任意の要約"}
+```
+
+- `agent`（英小文字・数字・ハイフンのみ、1〜64文字。`hermes` は予約済み）と `status`（`running` / `completed` / `failed` / `approval_waiting` / `heartbeat`）は必須です。`agent` にはタスクごとに変わらない名前を使います。
+- `external_id`（256文字まで）を付けると、同じ `agent` と `external_id` で同じ `run_id` を更新します。省略すると毎回新規登録します。`purpose`（500文字まで）、`node`（256文字まで）、`summary`（1000文字まで）は任意で、省略または `null` なら更新しません。`summary` は台帳の `result_summary` に表示されます。
+- 台帳に残っている間は最初の `completed` / `failed` が確定結果になり、再送や遅れて届いたイベントで上書き・再集計されません。所要時間は最初の台帳イベントから測ります。
+- `approval_waiting` は表示・集計のみで、承認 API の対象外です。任意の `node` は台帳のみに表示し、メトリクスでは実行中を `node="external"`、承認待ちを `node="approval_waiting"` として集計します。
+- `{"agent":"muse","status":"heartbeat"}` は台帳を変更せず、該当エージェントの heartbeat メトリクスだけを更新します。
 
 ## 監視
 
@@ -43,9 +58,9 @@ ServiceMonitor が30秒間隔で取得します。既存 Grafana の `Agents` �
 | `agent_node_duration_seconds` | `node`。poll と承認待ちの時間は別集計。 |
 | `agent_approval_waiting` | 承認待ち件数。 |
 | `agent_approval_oldest_waiting_timestamp_seconds` | 最古の承認待ち開始時刻（待ちなしは0）。10分超のアラート用。 |
-| `agent_last_heartbeat_timestamp_seconds` | `agent`。ポーリング開始時に初期化し、Hermes の状態取得成功で更新。承認待ち以外に実行中 run があり30分以上更新がなければアラート。 |
+| `agent_last_heartbeat_timestamp_seconds` | `agent`。Hermes はポーリング開始時と状態取得成功時、外部エージェントは `heartbeat` イベントで更新。承認待ち以外に実行中 run があり30分以上更新がなければアラート。 |
 
-失敗率アラートは直近15分で5件以上の最終結果があり、`failed` の比率が25%を超える状態が5分続くと発火します。heartbeat は Hermes 全体の観測指標で、同時実行中の個別 run の停滞までは判定しません。
+失敗率アラートは直近15分で5件以上の最終結果があり、`failed` の比率が25%を超える状態が5分続くと発火します。heartbeat はエージェント単位の観測指標で、同時実行中の個別 run の停滞までは判定しません。
 
 ## ローカル検証と制約
 

@@ -152,6 +152,125 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.post("/runs", json={"task": "check"})).status_code, 503)
             self.assertEqual((await client.get("/healthz")).status_code, 200)
 
+    async def test_external_heartbeat_only_updates_heartbeat_gauge(self):
+        async with self.client() as (client, _):
+            before = time.time()
+            response = await client.post("/runs/events", json={"agent": "muse", "status": "heartbeat"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"ok": True})
+            self.assertEqual((await client.get("/runs")).json(), [])
+            metrics = (await client.get("/metrics")).text
+            muse_samples = [line for line in metrics.splitlines() if 'agent="muse"' in line]
+            self.assertEqual(len(muse_samples), 1)
+            name, stamp = muse_samples[0].split()
+            self.assertEqual(name, 'agent_last_heartbeat_timestamp_seconds{agent="muse"}')
+            self.assertLessEqual(before, float(stamp))
+            self.assertLessEqual(float(stamp), time.time())
+
+    async def test_external_events_require_bearer_and_valid_agent_and_status(self):
+        async with self.client() as (client, _):
+            payload = {"agent": "muse", "status": "heartbeat"}
+            response = await client.post("/runs/events", json=payload, headers={"Authorization": ""})
+            self.assertEqual(response.status_code, 401)
+            for invalid in ({}, {"agent": "muse"}, {"status": "heartbeat"},
+                            {**payload, "agent": "Muse/other"}, {**payload, "agent": "hermes"},
+                            {**payload, "status": "queued"}):
+                with self.subTest(payload=invalid):
+                    response = await client.post("/runs/events", json=invalid)
+                    self.assertEqual(response.status_code, 422)
+
+    async def test_external_run_upsert_records_duration_and_active_run(self):
+        async with self.client() as (client, mock):
+            event = {"agent": "muse", "external_id": "task-42"}
+            response = await client.post("/runs/events", json={**event, "status": "running",
+                                                             "purpose": "check files", "node": "custom-node"})
+            self.assertEqual(response.status_code, 200)
+            started = response.json()
+            self.assertEqual(started["node"], "custom-node")
+            metrics = (await client.get("/metrics")).text
+            self.assertIn('agent_active_runs{agent="muse",node="external"} 1.0', metrics)
+            self.assertIn('agent_runs_total{agent="muse",status="completed"} 0.0', metrics)
+
+            response = await client.post("/runs/events", json={**event, "status": "completed", "summary": "ok"})
+            self.assertEqual(response.status_code, 200)
+            run = response.json()
+            self.assertEqual(run["run_id"], started["run_id"])
+            self.assertEqual(run["started_at"], started["started_at"])
+            self.assertEqual(run["agent"], "muse")
+            self.assertEqual(run["status"], "completed")
+            self.assertEqual(run["purpose"], "check files")
+            self.assertEqual(run["result_summary"], "ok")
+            self.assertEqual((await client.get("/runs")).json(), [run])
+            self.assertEqual((await client.get("/runs/" + run["run_id"])).json(), run)
+            self.assertEqual(mock.inputs, [])
+
+            metrics = (await client.get("/metrics")).text
+            self.assertIn('agent_active_runs{agent="muse",node="external"} 0.0', metrics)
+            self.assertIn('agent_runs_total{agent="muse",status="completed"} 1.0', metrics)
+            self.assertIn('agent_run_duration_seconds_count{agent="muse"} 1.0', metrics)
+            duration = next(line.split()[-1] for line in metrics.splitlines()
+                            if line.startswith('agent_run_duration_seconds_sum{agent="muse"} '))
+            self.assertGreater(float(duration), 0)
+            for value in ("check files", "custom-node", "task-42", run["run_id"]):
+                self.assertNotIn(value, metrics)
+
+    async def test_external_terminal_replays_do_not_count_twice(self):
+        async with self.client() as (client, _):
+            event = {"agent": "muse", "external_id": "task-42"}
+            response = await client.post("/runs/events", json={**event, "status": "failed"})
+            self.assertEqual(response.status_code, 200)
+            run = response.json()
+            for status in ("failed", "completed", "running"):
+                response = await client.post("/runs/events", json={**event, "status": status})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), run)
+            metrics = (await client.get("/metrics")).text
+            self.assertIn('agent_runs_total{agent="muse",status="failed"} 1.0', metrics)
+            self.assertIn('agent_runs_total{agent="muse",status="completed"} 0.0', metrics)
+            self.assertIn('agent_run_duration_seconds_count{agent="muse"} 1.0', metrics)
+
+    async def test_external_approval_waiting_is_visible_but_cannot_be_approved(self):
+        async with self.client() as (client, mock):
+            event = {"agent": "muse", "external_id": "task-42", "status": "approval_waiting"}
+            response = await client.post("/runs/events", json=event)
+            self.assertEqual(response.status_code, 200)
+            run = response.json()
+            self.assertTrue(run["approval_waiting"])
+            self.assertIsNone(run["approval"])
+            path = "/runs/" + run["run_id"]
+            self.assertEqual((await client.post(path + "/approval", json={"choice": "once"})).status_code, 409)
+            self.assertEqual(mock.approvals, [])
+
+            def oldest(metrics):
+                return next(float(line.split()[-1]) for line in metrics.splitlines()
+                            if line.startswith("agent_approval_oldest_waiting_timestamp_seconds "))
+
+            waiting_since = oldest((await client.get("/metrics")).text)
+            self.assertGreater(waiting_since, 0)
+            await client.post("/runs/events", json=event)
+            metrics = (await client.get("/metrics")).text
+            self.assertEqual(oldest(metrics), waiting_since)
+            self.assertIn("agent_approval_waiting 1.0", metrics)
+            self.assertIn('agent_active_runs{agent="muse",node="approval_waiting"} 1.0', metrics)
+
+            response = await client.post("/runs/events", json={**event, "status": "running"})
+            self.assertFalse(response.json()["approval_waiting"])
+            metrics = (await client.get("/metrics")).text
+            self.assertEqual(oldest(metrics), 0)
+            self.assertIn("agent_approval_waiting 0.0", metrics)
+            self.assertIn('agent_active_runs{agent="muse",node="approval_waiting"} 0.0', metrics)
+            self.assertIn('agent_active_runs{agent="muse",node="external"} 1.0', metrics)
+
+    async def test_external_id_is_agent_scoped_and_optional(self):
+        async with self.client() as (client, _):
+            ids = set()
+            for fields in ({"external_id": "shared"}, {"agent": "other", "external_id": "shared"}, {}, {}):
+                response = await client.post("/runs/events", json={"agent": "muse", "status": "running", **fields})
+                self.assertEqual(response.status_code, 200)
+                ids.add(response.json()["run_id"])
+            self.assertEqual(len(ids), 4)
+            self.assertEqual(len((await client.get("/runs")).json()), 4)
+
 
 def smoke():
     # CI・手元で ASGI のインプロセス接続ではなく実際の HTTP を通す。
@@ -196,9 +315,16 @@ def smoke():
                 else:
                     raise AssertionError(response.text)
                 print("GET /runs/{id}", response.status_code, response.json())
+                event = {"agent": "muse", "external_id": "http-smoke"}
+                started = client.post("/runs/events", json={**event, "status": "running"}).raise_for_status().json()
+                completed = client.post("/runs/events", json={**event, "status": "completed"}).raise_for_status()
+                assert completed.json()["run_id"] == started["run_id"]
+                assert completed.json()["status"] == "completed"
+                print("POST /runs/events (running -> completed)", completed.status_code)
                 response = client.get("/metrics", headers={"Authorization": ""})
                 response.raise_for_status()
                 assert 'agent_runs_total{agent="hermes",status="completed"} 1.0' in response.text
+                assert 'agent_runs_total{agent="muse",status="completed"} 1.0' in response.text
                 print("GET /metrics", response.status_code)
                 for line in response.text.splitlines():
                     if line.startswith(("agent_runs_total", "agent_active_runs", "agent_approval_waiting", "agent_last_heartbeat",
