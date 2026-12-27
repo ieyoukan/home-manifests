@@ -63,7 +63,7 @@
     {
       "id": 2,
       "title": "承認待ち",
-      "description": "最新の承認待ち件数。",
+      "description": "エージェント別の最新の承認待ち件数。",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -78,8 +78,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(agent_approval_waiting{namespace=\"agent-orchestrator\"})",
-          "legendFormat": "承認待ち",
+          "expr": "sum by (agent) (agent_active_runs{namespace=\"agent-orchestrator\",node=\"approval_waiting\"})",
+          "legendFormat": "{{agent}}",
           "range": false,
           "instant": true
         }
@@ -92,6 +92,7 @@
         "overrides": []
       },
       "options": {
+        "textMode": "value_and_name",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -181,8 +182,8 @@
     },
     {
       "id": 5,
-      "title": "Hermes heartbeat の経過秒",
-      "description": "成功した直近のポーリングからの経過。実行中の run がないときも増加します。",
+      "title": "エージェント別 heartbeat の経過秒",
+      "description": "直近の heartbeat からの経過。Hermes はポーリングで、外部エージェントはイベントで更新します。",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",

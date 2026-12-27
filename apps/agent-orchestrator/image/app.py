@@ -33,6 +33,15 @@ class Approval(BaseModel):
     request_id: Annotated[str, StringConstraints(max_length=256)] | None = None
 
 
+class RunEvent(BaseModel):
+    agent: Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,64}$")]
+    status: Literal["running", "completed", "failed", "approval_waiting", "heartbeat"]
+    external_id: Annotated[str, StringConstraints(max_length=256)] | None = None
+    purpose: Annotated[str, StringConstraints(max_length=500)] | None = None
+    node: Annotated[str, StringConstraints(max_length=256)] | None = None
+    summary: Annotated[str, StringConstraints(max_length=1000)] | None = None
+
+
 @dataclass
 class Run:
     view: dict
@@ -74,13 +83,15 @@ def create_app(*, transport=None, poll_interval=5):
     totals = Counter("agent_runs_total", "最終状態別の run 件数", ["agent", "status"], registry=registry)
     active = Gauge("agent_active_runs", "ノード別の実行中 run 件数", ["agent", "node"], registry=registry)
     durations = Histogram("agent_run_duration_seconds", "承認待ちを含む run の所要時間", ["agent"],
-                          buckets=(.1, .5, 1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600), registry=registry).labels(AGENT)
+                          buckets=(.1, .5, 1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600), registry=registry)
+    hermes_duration = durations.labels(AGENT)
     nodes = Histogram("agent_node_duration_seconds", "ノードの所要時間", ["node"],
                       buckets=(.01, .1, .5, 1, 5, 10, 30, 60, 300, 600, 1800, 3600), registry=registry)
     waiting = Gauge("agent_approval_waiting", "承認待ちの run 件数", registry=registry)
     oldest_wait = Gauge("agent_approval_oldest_waiting_timestamp_seconds", "最古の承認待ち開始時刻（待ちなしは 0）", registry=registry)
     oldest_wait.set_function(lambda: min((run.waiting_since for run in runs.values() if run.waiting_since), default=0))
-    heartbeat = Gauge("agent_last_heartbeat_timestamp_seconds", "最終 Hermes ポーリング成功時刻", ["agent"], registry=registry).labels(AGENT)
+    heartbeats = Gauge("agent_last_heartbeat_timestamp_seconds", "最終 heartbeat 時刻", ["agent"], registry=registry)
+    heartbeat = heartbeats.labels(AGENT)
     for status in TERMINAL:
         totals.labels(AGENT, status)
     for node in NODES:
@@ -165,7 +176,8 @@ def create_app(*, transport=None, poll_interval=5):
     async def poll(state, run):
         poll_time = time.monotonic()
         paused = 0.0
-        if not any(other is not run and other.view["node"] == "poll" for other in runs.values()):
+        if not any(other is not run and other.view["agent"] == AGENT and other.view["node"] == "poll"
+                   for other in runs.values()):
             heartbeat.set_to_current_time()
         try:
             while True:
@@ -212,7 +224,7 @@ def create_app(*, transport=None, poll_interval=5):
     def finish(run, status, summary):
         run.update(node="report", status=status, result_summary=summary, approval_waiting=False, approval=None)
         totals.labels(AGENT, status).inc()
-        durations.observe(time.monotonic() - run.started)
+        hermes_duration.observe(time.monotonic() - run.started)
 
     @observed("report")
     async def report(state, run):
@@ -263,15 +275,67 @@ def create_app(*, transport=None, poll_interval=5):
 
     api = APIRouter(prefix="/runs", dependencies=[Depends(authenticate)])
 
-    @api.post("", status_code=202)
-    async def start(body: Intake):
-        if not hermes_url or not hermes_key:
-            raise HTTPException(503, "Hermes 接続情報が未設定です")
+    def make_room():
         if len(runs) >= 1000:
             oldest = next((key for key, run in runs.items() if run.view["status"] in TERMINAL), None)
             if oldest is None:
                 raise HTTPException(503, "run 台帳が満杯です")
             del runs[oldest]
+
+    @api.post("/events")
+    async def record_event(body: RunEvent):
+        agent, status = body.agent, body.status
+        if agent == AGENT:
+            raise HTTPException(422, "hermes は予約済みの agent 名です")
+        if status == "heartbeat":
+            heartbeats.labels(agent).set_to_current_time()
+            return {"ok": True}
+
+        run = None
+        if body.external_id is not None:
+            run = next((entry for entry in runs.values()
+                        if entry.view["agent"] == agent and entry.view.get("external_id") == body.external_id), None)
+        if run is None:
+            make_room()
+            run_id = uuid4().hex
+            run = runs[run_id] = Run(dict(run_id=run_id, agent=agent, external_id=body.external_id,
+                                          started_at=time.time(), purpose=None, node="external",
+                                          approval=None, result_summary=None, attempts=0))
+            totals.labels(agent, "completed")
+            totals.labels(agent, "failed")
+            durations.labels(agent)
+
+        previous = run.view.get("status")
+        if previous in TERMINAL:
+            return run.view
+        is_waiting = status == "approval_waiting"
+        if previous != status:
+            active_nodes = {"running": "external", "approval_waiting": "approval_waiting"}
+            if previous in active_nodes:
+                active.labels(agent, active_nodes[previous]).dec()
+            if status in active_nodes:
+                active.labels(agent, active_nodes[status]).inc()
+            if is_waiting:
+                waiting.inc()
+                run.waiting_since = time.time()
+            elif previous == "approval_waiting":
+                waiting.dec()
+                run.waiting_since = 0.0
+        if status in TERMINAL:
+            totals.labels(agent, status).inc()
+            durations.labels(agent).observe(time.monotonic() - run.started)
+
+        details = body.model_dump(include={"purpose", "node", "summary"}, exclude_none=True)
+        if "summary" in details:
+            details["result_summary"] = details.pop("summary")
+        run.update(status=status, approval_waiting=is_waiting, **details)
+        return run.view
+
+    @api.post("", status_code=202)
+    async def start(body: Intake):
+        if not hermes_url or not hermes_key:
+            raise HTTPException(503, "Hermes 接続情報が未設定です")
+        make_room()
         run_id = uuid4().hex
         now = time.time()
         runs[run_id] = Run(dict(run_id=run_id, purpose=body.purpose, agent=AGENT, status="queued", node="intake",
