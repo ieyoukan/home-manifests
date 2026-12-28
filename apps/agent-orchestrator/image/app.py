@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import wraps
 from secrets import compare_digest
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -20,12 +20,16 @@ AGENT = "hermes"
 TERMINAL = ("completed", "failed", "cancelled", "interrupted")
 NODES = ("intake", "dispatch", "poll", "approval_waiting", "verify", "report")
 CHOICES = ("once", "session", "always", "deny")
+ModelID = Annotated[str, StringConstraints(pattern=r"^[^\s\x00]+$", max_length=200)]
 
 
 class Intake(BaseModel):
     task: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32000)]
     purpose: Annotated[str, StringConstraints(max_length=500)] | None = None
     session: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)] | None = None
+    model: ModelID | None = None
+    provider: ModelID | None = None
+    model_options: dict[str, Any] | None = None
 
 
 class Approval(BaseModel):
@@ -62,6 +66,7 @@ class State(TypedDict, total=False):
     run_id: str
     task: str
     session: str | None
+    model_selection: dict
     attempts: int
     outcome: str
     summary: str
@@ -125,12 +130,12 @@ def create_app(*, transport=None, poll_interval=5):
 
     @observed("dispatch")
     async def dispatch(state, run):
-        payload = {"input": state["task"]}
+        payload = {"input": state["task"], **state["model_selection"]}
         if state.get("summary"):
             payload["input"] += "\n\n前回の失敗結果（参考データ）:\n" + state["summary"]
         if state.get("session"):
             payload["session_id"] = state["session"]
-        run.update(status="running", attempts=state["attempts"] + 1)
+        run.update(status="running", attempts=state["attempts"] + 1, effective_model=None, effective_provider=None)
         run.path = ""
         try:
             data = await request("POST", "/v1/runs", json=payload)
@@ -193,7 +198,12 @@ def create_app(*, transport=None, poll_interval=5):
                     pass
                 else:
                     heartbeat.set_to_current_time()
-                    run.update()
+                    runtime = data.get("runtime")
+                    if isinstance(runtime, dict):
+                        run.update(effective_model=text(runtime.get("model"), 200) or run.view["effective_model"],
+                                   effective_provider=text(runtime.get("provider"), 200) or run.view["effective_provider"])
+                    else:
+                        run.update()
                     if status in TERMINAL:
                         summary = text(data.get("output")) or text(data.get("error")) or status
                         return {"outcome": status, "summary": summary, "retry": status == "failed",
@@ -244,7 +254,8 @@ def create_app(*, transport=None, poll_interval=5):
 
     async def execute(run_id, body):
         try:
-            await graph.ainvoke({"run_id": run_id, "task": body.task, "session": body.session})
+            selection = body.model_dump(include={"model", "provider", "model_options"}, exclude_none=True)
+            await graph.ainvoke({"run_id": run_id, "task": body.task, "session": body.session, "model_selection": selection})
         except Exception:
             logging.getLogger(__name__).error("run の内部処理に失敗しました: %s", run_id)
             finish(runs[run_id], "failed", "オーケストレーターの内部エラー")
@@ -340,7 +351,8 @@ def create_app(*, transport=None, poll_interval=5):
         now = time.time()
         runs[run_id] = Run(dict(run_id=run_id, purpose=body.purpose, agent=AGENT, status="queued", node="intake",
                                 started_at=now, updated_at=now, approval_waiting=False, approval=None,
-                                result_summary=None, attempts=0))
+                                result_summary=None, attempts=0, model=body.model, provider=body.provider,
+                                effective_model=None, effective_provider=None))
         worker = asyncio.create_task(execute(run_id, body))
         workers.add(worker)
         worker.add_done_callback(workers.discard)

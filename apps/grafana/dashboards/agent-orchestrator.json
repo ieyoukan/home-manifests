@@ -6,8 +6,16 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
+  "links": [
+    {
+      "title": "run 台帳・モデル確認手順",
+      "type": "link",
+      "url": "https://github.com/ieyoukan/home-manifests/blob/main/apps/agent-orchestrator/README.md#hermes-のモデルを指定する",
+      "targetBlank": true
+    }
+  ],
   "time": {
     "from": "now-1h",
     "to": "now"
