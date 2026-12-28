@@ -11,6 +11,6 @@
 ## 運用
 
 - Argo CD の `devbox-homeapp` がこのディレクトリを反映する。Mamela の管理範囲は Proxmox/ノードの基盤。アプリを Mamela と Argo CD の両方では管理しない。
-- 配信は専用 GitHub Actions イメージ。更新後は新しいイメージを確認し、必要なら `kubectl -n devbox rollout restart deployment/devbox-homeapp`。既存の `deployment/devbox` は再起動しない。状態は `devbox-homeapp-state` に残す。
+- 配信は専用 GitHub Actions が公開する `homeapp-sha-*` のイメージ。検証済み SHA と digest を `workload.yaml` に固定して Argo CD から更新する。既存 devbox 用の `latest` や `sha-*` は変更せず、`deployment/devbox` は再起動しない。状態は `devbox-homeapp-state` に残す。
 - 確認は新規 Pod の両コンテナ Ready、`homeapp-vpn` Tunnel の接続、外から未認証で `/vpn/` が Access に転送されること、アクセス権を持つユーザーの画面表示を別々に見る。公開パスの元アプリも Access JWT を独自に検証する。
 - 停止はこの Argo CD Application に限定し、PVC は削除しない。再開に備え、認証情報を含む PVC を一般バックアップやログへコピーしない。資格情報のない検証では L2TP の実接続までは確認しない。
