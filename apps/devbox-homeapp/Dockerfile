@@ -4,7 +4,7 @@ RUN printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 0755 /usr/sbi
     && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
     && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
-    && apt-get update && apt-get install -y --no-install-recommends linux-image-generic initramfs-tools systemd dbus udev kmod iproute2 nftables \
+    && apt-get update && apt-get install -y --no-install-recommends linux-image-generic initramfs-tools systemd systemd-sysv dbus udev kmod iproute2 nftables \
        tailscale squid strongswan-starter xl2tpd ppp python3-flask python3-jwt python3-cryptography gunicorn \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY docs/company-vpn-relay/ /opt/company-vpn-relay/
