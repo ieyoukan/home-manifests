@@ -12,7 +12,7 @@ main{max-width:65rem;margin:auto}h1{font-size:1.6rem}figure{margin:0;padding:.8r
 <figure>
 <svg viewBox="0 0 950 400" role="img" aria-labelledby="title desc" xmlns="http://www.w3.org/2000/svg">
 <title id="title">会社 Web の HTTPS だけを二段中継</title>
-<desc id="desc">Firefox のパターンに一致する通信は WireGuard で自宅の専用 VM に入り、Squid から L2TP/IPsec で会社の Web サイトへ進む。ほかの通信はスマホの通常回線を使う。会社向けルートがない場合は自宅で拒否する。</desc>
+<desc id="desc">Firefox のパターンに一致する通信は既存 Tailscale で自宅の専用 VM に入り、Squid から L2TP/IPsec で会社の Web サイトへ進む。ほかの通信はスマホの通常回線を使う。会社向けルートがない場合は自宅で拒否する。</desc>
 <defs>
 <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#1e293b" stroke-width="1"/></pattern>
 <marker id="arrow" markerWidth="10" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0 0L10 4.5 0 9z" fill="context-stroke"/></marker>
@@ -25,7 +25,7 @@ main{max-width:65rem;margin:auto}h1{font-size:1.6rem}figure{margin:0;padding:.8r
 <path class="path" d="M491 144H511" stroke="#34d399"/>
 <path class="path" d="M652 144H760" stroke="#fbbf24"/>
 <path class="path" d="M111 185V338H760" stroke="#94a3b8"/>
-<text x="275" y="130" text-anchor="middle" font-size="14">WireGuard</text>
+<text x="275" y="130" text-anchor="middle" font-size="14">既存 Tailscale</text>
 <text x="705" y="130" text-anchor="middle" font-size="13">L2TP/IPsec</text>
 <text x="404" y="326" text-anchor="middle" font-size="14" class="muted">対象外 → Wi-Fi / モバイル回線の通常経路</text>
 <g text-anchor="middle">
@@ -42,7 +42,7 @@ main{max-width:65rem;margin:auto}h1{font-size:1.6rem}figure{margin:0;padding:.8r
 <text x="505" y="239" font-size="14" class="muted">会社経路が切れたら拒否。自宅 WAN に迂回しない。</text>
 </g>
 </svg>
-<figcaption>自宅ルーターは UDP 51820 だけを専用 VM へ転送。HTTPS は復号せず中継する。</figcaption>
+<figcaption>スマホと VM は既存 tailnet 内で接続。subnet route・exit node・自宅ルーターのポート転送は不要。HTTPS は復号せず中継する。</figcaption>
 </figure>
 </main>
 </html>

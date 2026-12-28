@@ -1,11 +1,13 @@
-http_port 10.147.53.1:3128
+# localip plus nftables enforce the overlay address without a boot-time bind race.
+http_port 3128
 visible_hostname company-relay.invalid
 cache_effective_user proxy
 hosts_file /etc/squid/company-relay.hosts
-acl phone src 10.147.53.2/32
+acl phone src PHONE_TAIL_V4/32
+acl tail_dst localip RELAY_TAIL_V4/32
 acl site dstdomain -n web.example.invalid
 acl tls_port port 443
-http_access allow phone CONNECT tls_port site
+http_access allow tail_dst phone CONNECT tls_port site
 http_access deny all
 cache deny all
 pinger_enable off
