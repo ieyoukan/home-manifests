@@ -38,13 +38,13 @@ jobs:
           cache-from: type=gha,scope=devbox-homeapp
       - run: bash apps/devbox-homeapp/smoke.sh devbox-homeapp:test
       - uses: docker/login-action@v3
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/homeapp-devbox' && github.actor == github.repository_owner)
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/homeapp-company-dns' && github.actor == github.repository_owner)
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish only the tested SHA
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/homeapp-devbox' && github.actor == github.repository_owner)
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/homeapp-company-dns' && github.actor == github.repository_owner)
         run: |
           repo=ghcr.io/ieyoukan/home-manifests/devbox
           sha='${{ github.event.pull_request.head.sha || github.sha }}'

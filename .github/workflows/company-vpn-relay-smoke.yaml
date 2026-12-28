@@ -19,7 +19,7 @@ jobs:
           sudo curl -fsSL --retry 3 https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg
           sudo curl -fsSL --retry 3 https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list
           sudo apt-get update -qq
-          sudo apt-get install -y -qq tailscale nftables squid shellcheck jq python3-flask python3-jwt python3-cryptography gunicorn
+          sudo apt-get install -y -qq tailscale nftables squid shellcheck jq python3-flask python3-jwt python3-cryptography python3-dnspython gunicorn
           sudo systemctl stop squid tailscaled
           curl -fsSL --retry 3 https://github.com/juanfont/headscale/releases/download/v0.29.9/headscale_0.29.9_linux_amd64 -o "$RUNNER_TEMP/headscale"
           echo "b40becb5d94675a05fa7ec11a5ccd0c5c92ecaf03aee80afd3b0c05ef1cfe746  $RUNNER_TEMP/headscale" | sha256sum -c -
@@ -30,6 +30,6 @@ jobs:
           sudo bash docs/company-vpn-relay/test.sh
       - name: Check the settings panel and deployment files
         run: |
-          shellcheck docs/company-vpn-relay/homeapp/install.sh
+          shellcheck docs/company-vpn-relay/homeapp/install.sh docs/company-vpn-relay/homeapp/peer-dns.sh
           /usr/bin/python3 -m unittest discover -s docs/company-vpn-relay/homeapp -v
           /usr/bin/gunicorn --check-config --chdir docs/company-vpn-relay/homeapp 'panel:create_app()'
