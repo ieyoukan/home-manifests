@@ -15,6 +15,7 @@ printf 'tun\nppp_generic\nppp_async\nl2tp_ppp\nxfrm_user\n' >/etc/modules-load.d
 printf 'virtio_pci\nvirtio_blk\n' >>/etc/initramfs-tools/modules
 update-initramfs -u
 install -m 0755 "$src/ppp-ip-up" /etc/ppp/ip-up.d/90-company-relay
+chmod 0755 "$src/homeapp/peer-dns.sh"
 install -Dm0644 "$src/squid-override.conf" /etc/systemd/system/squid.service.d/company-relay.conf
 install -Dm0644 "$src/xl2tpd-override.conf" /etc/systemd/system/xl2tpd.service.d/company-relay.conf
 for unit in xl2tpd strongswan-starter; do

@@ -42,7 +42,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: homeapp
-          image: ghcr.io/ieyoukan/home-manifests/devbox:homeapp-sha-d358008898c92715d591939f73e7df3b4f2ad145@sha256:07940071c6bca9f776c50c71c842bb5a5c469b431899e994751e4dcd6f46e367
+          image: ghcr.io/ieyoukan/home-manifests/devbox:homeapp-sha-63b7f44bd441ad65b5bdcf529eed2069d5a7186a@sha256:4110e2bb8b1eef3adae7345b05667baba91cbb85eae33333a96639617ccac602
           imagePullPolicy: IfNotPresent
           env:
             - name: TMPDIR

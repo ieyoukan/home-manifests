@@ -7,6 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from company_dns import PEER_DNS, CompanyDNSError, resolve_company
 from settings import INPUT, STATUS, atomic_json, atomic_write, render
 
 TEMPLATES = Path(__file__).resolve().parents[1]
@@ -66,27 +67,53 @@ def dial():
     return True
 
 
+def install(rendered):
+    for key, text in rendered.items():
+        filename, mode = CONFIG[key]
+        atomic_write(Path(filename), text, mode)
+
+
+def load_firewall():
+    call('/usr/sbin/nft', '-c', '-f', '/etc/nftables.conf')
+    call('/usr/sbin/nft', '-f', '/etc/nftables.conf')
+
+
 def apply_new(raw):
     relay_ip = wait_for(lambda: call('/usr/bin/tailscale', 'ip', '-4', output=True, timeout=2).strip(), 15)
     rendered = render(raw, relay_ip, TEMPLATES)
     call(SYSTEMCTL, 'stop', *DAEMONS)
-    for key, (filename, mode) in CONFIG.items():
-        atomic_write(Path(filename), rendered[key], mode)
-    call('/usr/sbin/nft', '-c', '-f', '/etc/nftables.conf')
-    call('/usr/sbin/squid', '-k', 'parse')
-    call('/usr/sbin/nft', '-f', '/etc/nftables.conf')
+    PEER_DNS.unlink(missing_ok=True)
+    install(rendered)
+    load_firewall()
     call(SYSTEMCTL, 'start', 'strongswan-starter.service', 'xl2tpd.service')
     # The daemon's systemd unit can be active before the IKE control socket is ready.
     wait_for(lambda: call('/usr/sbin/ipsec', 'status', output=True, timeout=3) is not None, 5)
     call('/usr/sbin/ipsec', 'up', 'company-relay', timeout=35)
     wait_for(dial, 10)
 
-    def ppp_ready():
-        routes = json.loads(call('/usr/sbin/ip', '-j', 'route', 'get', raw['site_ip'], output=True, timeout=2))
-        return bool(routes) and routes[0].get('dev') == 'pppcorp'
+    try:
+        wait_for(PEER_DNS.is_file, 20)
+        candidates = resolve_company(raw['site'].lower(), PEER_DNS.read_text().splitlines())
+        for site_ip in candidates:
+            try:
+                site_config = render(raw, relay_ip, TEMPLATES, site_ip)
+            except ValueError:
+                continue
+            break
+        else:
+            raise CompanyDNSError('No usable company site address')
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CompanyDNSError('Company DNS unavailable') from exc
 
-    wait_for(ppp_ready, 20)
+    call('/usr/sbin/ip', '-4', 'route', 'replace', f'{site_ip}/32', 'dev', 'pppcorp')
+    routes = json.loads(call('/usr/sbin/ip', '-j', 'route', 'get', site_ip, output=True, timeout=2))
+    if not routes or routes[0].get('dev') != 'pppcorp':
+        raise CompanyDNSError('Resolved address has no company route')
+    install({key: site_config[key] for key in ('relay.nft', 'squid.conf', 'company-relay.hosts')})
+    call('/usr/sbin/squid', '-k', 'parse')
+    load_firewall()
     call(SYSTEMCTL, 'start', 'squid.service')
+    return site_ip
 
 
 def main():
@@ -99,15 +126,16 @@ def main():
     revision = raw['revision']
     atomic_json(STATUS, {'revision': revision, 'state': 'connecting'}, 0o644)
     try:
-        apply_new(raw)
-    except (OSError, ValueError, subprocess.SubprocessError):
+        site_ip = apply_new(raw)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         try:
             call(SYSTEMCTL, 'stop', *DAEMONS)
         except (OSError, subprocess.SubprocessError):
             pass
-        atomic_json(STATUS, {'revision': revision, 'state': 'failed'}, 0o644)
+        state = 'dns_failed' if isinstance(exc, CompanyDNSError) else 'failed'
+        atomic_json(STATUS, {'revision': revision, 'state': state}, 0o644)
         return 1
-    atomic_json(STATUS, {'revision': revision, 'state': 'connected'}, 0o644)
+    atomic_json(STATUS, {'revision': revision, 'state': 'connected', 'site_ip': site_ip}, 0o644)
     return 0
 
 

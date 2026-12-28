@@ -107,8 +107,11 @@ def create_app(path=INPUT, status=STATUS, audience=None, owner=None):
             info = '設定を反映しています。少し待って画面を更新してください。'
         elif runtime.get('state') == 'failed':
             info = '接続できませんでした。入力と会社VPNの接続条件を確認してください。'
+        elif runtime.get('state') == 'dns_failed':
+            info = '会社VPN側のDNSで対象ドメインのIPv4を取得できませんでした。対象ドメインとVPN側のDNSを確認してください。'
         elif runtime.get('state') == 'connected':
-            info = '接続済み（会社向け経路あり）' if usable(saved['site_ip']) else '切断（会社向け経路なし）'
+            site_ip = runtime.get('site_ip')
+            info = '接続済み（会社向け経路あり）' if site_ip and usable(site_ip) else '切断（会社向け経路なし）'
         else:
             info = '会社VPNに接続しています。画面を更新して確認してください。'
         visible = {k: bool(saved.get(k)) if k in SECRETS else saved.get(k, '') for k in FIELDS}

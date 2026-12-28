@@ -14,13 +14,14 @@ sed -e 's/PHONE_TAIL_V4/192.0.2.254/' -e 's/RELAY_TAIL_V4/192.0.2.253/' ../relay
 nft -c -f /etc/nftables.conf
 systemctl enable --now nftables
 nft -f /etc/nftables.conf
-apt-get install -y strongswan-starter xl2tpd ppp squid python3-flask python3-jwt python3-cryptography gunicorn
+apt-get install -y strongswan-starter xl2tpd ppp squid python3-flask python3-jwt python3-cryptography python3-dnspython gunicorn
 systemctl disable --now squid xl2tpd strongswan-starter
 id homeapp-vpn >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin homeapp-vpn
 install -d -m 0700 /etc/homeapp-vpn
 install -d -m 0755 /var/lib/company-vpn-state /opt/company-vpn-relay/homeapp/templates
 install -m 0644 ../*.example /opt/company-vpn-relay/
-install -m 0644 settings.py panel.py apply.py /opt/company-vpn-relay/homeapp/
+install -m 0644 settings.py panel.py apply.py company_dns.py /opt/company-vpn-relay/homeapp/
+install -m 0755 peer-dns.sh /opt/company-vpn-relay/homeapp/
 install -m 0644 templates/panel.html /opt/company-vpn-relay/homeapp/templates/
 install -m 0755 ../ppp-ip-up /etc/ppp/ip-up.d/90-company-relay
 install -Dm0644 ../squid-override.conf /etc/systemd/system/squid.service.d/company-relay.conf

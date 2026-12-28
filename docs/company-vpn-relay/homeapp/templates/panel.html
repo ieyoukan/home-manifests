@@ -23,8 +23,7 @@ body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-si
 <legend>接続先と対象サイト</legend>
 <label>会社 VPN の IPv4<input name="vpn_ip" value="{{ saved.get('vpn_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
 <label>IKE ピア ID（任意）<input name="ike_id" value="{{ saved.get('ike_id', '') }}" maxlength="254" autocapitalize="none" spellcheck="false"><small>空欄なら会社 VPN の IPv4。FQDN を指定するときは先頭に @。</small></label>
-<label>対象ホスト名<input name="site" value="{{ saved.get('site', '') }}" placeholder="web.example.invalid" maxlength="253" autocapitalize="none" spellcheck="false" required></label>
-<label>対象サイトの会社側 IPv4<input name="site_ip" value="{{ saved.get('site_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
+<label>対象ドメイン<input name="site" value="{{ saved.get('site', '') }}" placeholder="web.example.invalid" maxlength="253" autocapitalize="none" spellcheck="false" required><small>会社VPN側のDNSで解決します。対象サイトのIPv4入力は不要です。</small></label>
 <label>スマホの Tailscale IPv4<input name="phone_ip" value="{{ saved.get('phone_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
 </fieldset>
 <fieldset>

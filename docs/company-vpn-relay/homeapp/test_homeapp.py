@@ -13,8 +13,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from panel import ISSUER, HOST, create_app
 from settings import validate, render
 
-FIELDS = dict(vpn_ip='203.0.113.5', ike_id='@vpn.example.invalid', site='web.example.invalid',
-              site_ip='192.0.2.80', phone_ip='100.64.0.2', account='fixture-login',
+FIELDS = dict(vpn_ip='203.0.113.5', ike_id='@vpn.example.invalid', site='portal.internal.example.invalid',
+              phone_ip='100.64.0.2', account='fixture-login',
               password='fixture-password', psk='fixture-shared-key')
 AUD = 'a' * 64
 OWNER = 'person@example.invalid'
@@ -57,11 +57,15 @@ class TestHomeapp(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         saved = json.loads(self.path.read_text())
         self.assertEqual(saved['password'], FIELDS['password'])
+        self.assertEqual(saved['site'], FIELDS['site'])
+        self.assertNotIn('site_ip', saved)
         self.status.write_text(json.dumps({'revision':saved['revision'], 'state':'failed'}))
         page = self.send()
         self.assertEqual(page.headers['Cache-Control'], 'no-store')
         text = page.get_data(as_text=True)
         self.assertIn('入力済み', text)
+        self.assertIn('name="site"', text)
+        self.assertNotIn('name="site_ip"', text)
         for field in ('account','password','psk'):
             self.assertNotIn(saved[field], text)
         self.assertIn('接続できませんでした', text)
@@ -81,10 +85,14 @@ class TestHomeapp(unittest.TestCase):
     def test_render_checks_inputs_and_separates_secret_files(self):
         src = Path(__file__).resolve().parents[1]
         cfg = validate(FIELDS)
-        out = render(cfg, '100.64.0.1', src)
+        bootstrap = render(cfg, '100.64.0.1', src)
+        self.assertNotIn('company-relay.hosts', bootstrap)
+        self.assertNotIn('oifname "pppcorp" ip daddr $site4 tcp dport 443', bootstrap['relay.nft'])
+        self.assertIn('usepeerdns', bootstrap['company-relay'])
+        out = render(cfg, '100.64.0.1', src, site_ip='192.0.2.80')
         self.assertIn('right=203.0.113.5', out['ipsec.conf'])
-        self.assertIn('acl site dstdomain -n web.example.invalid', out['squid.conf'])
-        self.assertIn('192.0.2.80 web.example.invalid', out['company-relay.hosts'])
+        self.assertIn('acl site dstdomain -n portal.internal.example.invalid', out['squid.conf'])
+        self.assertIn('192.0.2.80 portal.internal.example.invalid', out['company-relay.hosts'])
         self.assertIn(FIELDS['psk'], out['ipsec.secrets'])
         self.assertIn(FIELDS['password'], out['chap-secrets'])
         for dest in ('relay.nft', 'squid.conf', 'company-relay.hosts'):

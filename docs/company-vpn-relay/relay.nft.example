@@ -25,6 +25,11 @@ table inet company_relay {
   }
   chain output {
     type filter hook output priority filter; policy accept;
+    # DNS from the relay's dedicated marked sockets must never fall back to WAN.
+    meta mark 0x4841 oifname "pppcorp" udp dport 53 accept
+    meta mark 0x4841 oifname "pppcorp" tcp dport 53 accept
+    meta mark 0x4841 udp dport 53 counter drop
+    meta mark 0x4841 tcp dport 53 counter drop
     # Squid uses loopback to communicate with its own helpers.
     meta skuid "proxy" oifname "lo" ip daddr 127.0.0.1 accept
     meta skuid "proxy" oifname "lo" ip6 daddr ::1 accept

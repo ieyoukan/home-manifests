@@ -45,6 +45,27 @@ sed -e "s/RELAY_TAIL_V4/$relay_ip/g" -e "s/PHONE_TAIL_V4/$phone_ip/g" "$root/rel
 r nft -f "$work/relay.nft"
 # Control plane and embedded DERP listen only on the test underlay.
 r nft insert rule inet company_relay input iifname uplink ip saddr 198.51.100.2 tcp dport 8443 accept
+# Both exits offer DNS at the same IP, but return different answers. The
+# normal routing table still points to WAN until the PPP link hook below.
+ip netns exec "$corp" /usr/bin/python3 "$root/homeapp/dns_fixture.py" 192.0.2.80 &
+corp_dns=$!
+ip netns exec "$wan" /usr/bin/python3 "$root/homeapp/dns_fixture.py" 203.0.113.80 &
+for _ in {1..20}; do
+  if ip netns exec "$corp" ss -Hlun 'sport = :53' | grep -q . &&
+     ip netns exec "$wan" ss -Hlun 'sport = :53' | grep -q .; then break; fi
+  sleep 0.1
+done
+r env PYTHONPATH="$root/homeapp" /usr/bin/python3 - <<'PY'
+import dns.message
+import dns.query
+from company_dns import resolve_company
+
+domain = 'portal.internal.example.invalid'
+ambient = dns.query.udp(dns.message.make_query(domain + '.', 'A'), '192.0.2.80', timeout=3)
+assert ambient.answer[0][0].address == '203.0.113.80'
+assert resolve_company(domain, ['192.0.2.80']) == ['192.0.2.80']
+PY
+echo 'PASS: same domain resolves through the company-only DNS path, not the normal WAN path'
 mkdir "$work/ppp"
 cp "$root/squid.hosts.example" "$work/ppp/company-relay.hosts"
 # $1 and $2 belong to the shell in the private mount namespace.
@@ -108,4 +129,17 @@ if request https://web.example.invalid/index.html 2>/dev/null; then
   echo 'Proxy fell back to WAN' >&2; exit 1
 fi
 [[ $(denied) -gt $before ]]
+kill "$corp_dns"
+wait "$corp_dns" 2>/dev/null || true
+r env PYTHONPATH="$root/homeapp" /usr/bin/python3 - <<'PY'
+from company_dns import CompanyDNSError, resolve_company
+
+try:
+    resolve_company('portal.internal.example.invalid', ['192.0.2.80'])
+except CompanyDNSError:
+    pass
+else:
+    raise SystemExit('VPN DNS failure incorrectly fell back to WAN')
+PY
+echo 'PASS: company DNS failure does not fall back to WAN'
 echo 'PASS: Tailscale node-to-node, no subnet/exit route, company-only TLS path, proxy ACL and WAN fail-closed'
