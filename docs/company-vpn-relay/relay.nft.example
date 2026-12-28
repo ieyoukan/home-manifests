@@ -1,0 +1,39 @@
+# Dedicated Ubuntu guest only. Fill in the web IPv4 and both Tailscale IPv4s.
+define site4 = 192.0.2.80
+define relay_ts4 = RELAY_TAIL_V4
+define phone_ts4 = PHONE_TAIL_V4
+
+table inet company_relay
+flush table inet company_relay
+table inet company_relay {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "tailscale0" ip saddr $phone_ts4 ip daddr $relay_ts4 tcp dport 3128 counter accept
+    iifname "tailscale0" counter drop
+    iifname "pppcorp" ct state established,related accept
+    iifname "pppcorp" drop
+    udp dport 1701 ipsec in reqid 42 accept
+    udp dport 1701 drop
+    iifname "lo" accept
+    ct state established,related accept
+    ip protocol udp udp sport 67 udp dport 68 accept
+    ip protocol udp udp dport { 500, 4500, 41641 } counter accept
+    ip protocol esp accept
+  }
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+  }
+  chain output {
+    type filter hook output priority filter; policy accept;
+    # Squid uses loopback to communicate with its own helpers.
+    meta skuid "proxy" oifname "lo" ip daddr 127.0.0.1 accept
+    meta skuid "proxy" oifname "lo" ip6 daddr ::1 accept
+    meta skuid "proxy" oifname "tailscale0" ip saddr $relay_ts4 ip daddr $phone_ts4 tcp sport 3128 ct state established counter accept
+    meta skuid "proxy" oifname "pppcorp" ip daddr $site4 tcp dport 443 counter accept
+    meta skuid "proxy" counter drop comment "proxy egress denied"
+    oifname "pppcorp" drop
+    udp sport 1701 ipsec out reqid 42 accept
+    udp sport 1701 drop
+    udp dport 1701 drop
+  }
+}

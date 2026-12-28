@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+[ "${PPP_IFACE:-${1:-}}" = pppcorp ] && [ "${PPP_IPPARAM:-${6:-}}" = company-relay ] || exit 0
+read -r site4 _ < /etc/squid/company-relay.hosts
+ip -4 route replace "$site4/32" dev pppcorp

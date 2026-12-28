@@ -1,0 +1,35 @@
+name: Company VPN relay smoke test
+on:
+  pull_request:
+    paths:
+      - docs/company-vpn-relay/**
+      - .github/workflows/company-vpn-relay-smoke.yaml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install smoke test dependencies
+        run: |
+          sudo curl -fsSL --retry 3 https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+          sudo curl -fsSL --retry 3 https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tailscale nftables squid shellcheck jq python3-flask python3-jwt python3-cryptography gunicorn
+          sudo systemctl stop squid tailscaled
+          curl -fsSL --retry 3 https://github.com/juanfont/headscale/releases/download/v0.29.9/headscale_0.29.9_linux_amd64 -o "$RUNNER_TEMP/headscale"
+          echo "b40becb5d94675a05fa7ec11a5ccd0c5c92ecaf03aee80afd3b0c05ef1cfe746  $RUNNER_TEMP/headscale" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/headscale" /usr/local/bin/headscale
+      - name: Lint and run sandboxed Tailscale test
+        run: |
+          shellcheck docs/company-vpn-relay/{ppp-ip-up,test.sh,test-tailnet.sh}
+          sudo bash docs/company-vpn-relay/test.sh
+      - name: Check the settings panel and deployment files
+        run: |
+          shellcheck docs/company-vpn-relay/homeapp/install.sh
+          /usr/bin/python3 -m unittest discover -s docs/company-vpn-relay/homeapp -v
+          /usr/bin/gunicorn --check-config --chdir docs/company-vpn-relay/homeapp 'panel:create_app()'

@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for an owner-submitted company VPN configuration
+
+[Path]
+PathChanged=/var/lib/homeapp-vpn/settings.json
+
+[Install]
+WantedBy=multi-user.target
