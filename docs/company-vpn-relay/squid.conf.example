@@ -1,4 +1,5 @@
 http_port 10.147.53.1:3128
+visible_hostname company-relay.invalid
 cache_effective_user proxy
 hosts_file /etc/squid/company-relay.hosts
 acl phone src 10.147.53.2/32

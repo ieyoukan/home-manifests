@@ -66,16 +66,22 @@ for side in corp wan; do
   (cd "$work/$side"; exec ip netns exec "$ns" openssl s_server -quiet -accept 192.0.2.80:443 \
     -cert "$work/cert.pem" -key "$work/key.pem" -WWW) > "$work/$side.log" 2>&1 &
 done
-sed "s|/etc/squid/company-relay.hosts|$work/hosts|" "$root/squid.conf.example" > "$work/squid.conf"
+sed -e "s|/etc/squid/company-relay.hosts|$work/hosts|" \
+    -e "s|^cache_log /dev/null$|cache_log $work/cache.log|" "$root/squid.conf.example" > "$work/squid.conf"
 cp "$root/squid.hosts.example" "$work/hosts"
 chmod 755 "$work" # Squid workers must be able to read the hosts mapping.
+install -o proxy -m 0600 /dev/null "$work/cache.log"
 r squid -k parse -f "$work/squid.conf" > "$work/parse.log" 2>&1 || { cat "$work/parse.log"; exit 1; }
-r squid --foreground -f "$work/squid.conf" > "$work/squid.log" 2>&1 &
+r squid --foreground -d1 -f "$work/squid.conf" > "$work/squid.log" 2>&1 &
 for _ in {1..30}; do
-  if r ss -Hltn 'sport = :3128' | grep -q '10.147.53.1:3128'; then break; fi
+  if r ss -Hltn 'sport = :3128' | grep -q .; then break; fi
   sleep 0.5
 done
-r ss -Hltn 'sport = :3128' | grep -q '10.147.53.1:3128' || { cat "$work/squid.log"; exit 1; }
+r ss -Hltn 'sport = :3128' | grep -q . || {
+  r ss -ltn
+  cat "$work/squid.log" "$work/cache.log"
+  exit 1
+}
 request() {
   p curl --noproxy '' --proxy http://10.147.53.1:3128 --cacert "$work/cert.pem" --max-time 5 -fsS "$@"
 }
