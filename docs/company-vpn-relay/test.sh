@@ -85,7 +85,16 @@ r ss -Hltn 'sport = :3128' | grep -q . || {
 request() {
   p curl --noproxy '' --proxy http://10.147.53.1:3128 --cacert "$work/cert.pem" --max-time 5 -fsS "$@"
 }
-request https://web.example.invalid/index.html | grep -qx corp-exit
+if ! request -v https://web.example.invalid/index.html | grep -qx corp-exit; then
+  for ns_if in "$phone:phone" "$relay:wgcorp"; do
+    ip netns exec "${ns_if%:*}" wg show "${ns_if#*:}" latest-handshakes | cut -f2
+    ip -n "${ns_if%:*}" -s link show "${ns_if#*:}"
+  done
+  r ss -nt 'sport = :3128'
+  r nft list table inet company_relay
+  cat "$work/squid.log" "$work/cache.log" "$work/corp.log"
+  exit 1
+fi
 p wg show phone latest-handshakes | awk '$2>0 {ok=1} END {exit !ok}'
 [[ $(p curl --max-time 3 -sS -o /dev/null -w '%{http_connect}' --noproxy '' \
   --proxy http://10.147.53.1:3128 https://other.example.invalid 2>/dev/null) == 403 ]]
