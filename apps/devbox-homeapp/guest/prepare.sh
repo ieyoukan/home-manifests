@@ -2,6 +2,7 @@
 set -euo pipefail
 src=/opt/company-vpn-relay
 files=/tmp/guest
+printf 'devbox-homeapp\n' > /etc/hostname
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin homeapp-vpn
 install -d -m 0755 /state /access /var/lib/company-vpn-state /etc/homeapp-vpn
 if [[ -d /var/lib/tailscale ]]; then rmdir /var/lib/tailscale; fi

@@ -18,7 +18,8 @@ RUN mkdir /out && cp /guest/boot/vmlinuz-* /out/vmlinuz && cp /guest/boot/initrd
     && rm -rf /guest/boot/* \
     && printf 'nameserver 10.0.2.3\n' > /guest/etc/resolv.conf \
     && truncate -s 1800M /out/root.ext4 \
-    && mkfs.ext4 -q -F -L homeapp-root -d /guest /out/root.ext4
+    && mkfs.ext4 -q -F -L homeapp-root -d /guest /out/root.ext4 \
+    && chmod 0644 /out/vmlinuz /out/initrd /out/root.ext4
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends qemu-system-x86 e2fsprogs curl socat \
