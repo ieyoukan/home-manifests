@@ -23,12 +23,14 @@ table inet company_relay {
   }
   chain output {
     type filter hook output priority filter; policy accept;
+    # Encrypted WireGuard replies can retain the original proxy socket UID.
+    oifname != "pppcorp" meta mark 0xc057 udp sport 51820 counter accept
     # Squid uses loopback to communicate with its own helpers.
     meta skuid "proxy" oifname "lo" ip daddr 127.0.0.1 accept
     meta skuid "proxy" oifname "lo" ip6 daddr ::1 accept
     meta skuid "proxy" oifname "wgcorp" ip saddr 10.147.53.1 ip daddr 10.147.53.2 tcp sport 3128 ct state established counter accept
     meta skuid "proxy" oifname "pppcorp" ip daddr $site4 tcp dport 443 counter accept
-    meta skuid "proxy" counter drop
+    meta skuid "proxy" counter drop comment "proxy egress denied"
     oifname "pppcorp" drop
     udp sport 1701 ipsec out reqid 42 accept
     udp sport 1701 drop

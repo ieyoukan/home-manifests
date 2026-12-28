@@ -8,5 +8,6 @@ acl tls_port port 443
 http_access allow phone CONNECT tls_port site
 http_access deny all
 cache deny all
+pinger_enable off
 access_log none
 cache_log /dev/null

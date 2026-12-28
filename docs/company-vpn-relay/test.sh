@@ -107,8 +107,10 @@ fi
 ip -n "$relay" route del 192.0.2.80/32
 r curl --max-time 3 -fsS --noproxy '*' --cacert "$work/cert.pem" \
   --resolve web.example.invalid:443:192.0.2.80 https://web.example.invalid/index.html | grep -qx wan-exit
+denied() { r nft list chain inet company_relay output | awk '/proxy egress denied/ {print $6}'; }
+before=$(denied)
 if request https://web.example.invalid/index.html 2>/dev/null; then
   echo 'Proxy fell back to WAN' >&2; exit 1
 fi
-r nft list chain inet company_relay output | grep -Eq 'meta skuid ("?proxy"?|13) counter packets [1-9]'
+[[ $(denied) -gt $before ]]
 echo 'PASS: WireGuard handshake, split route, TLS through company-only path, proxy ACL and WAN fail-closed'

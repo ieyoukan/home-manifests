@@ -16,6 +16,7 @@ cat > "$1/wgcorp.conf" <<EOF
 [Interface]
 Address = 10.147.53.1/32
 ListenPort = 51820
+FwMark = 0xc057
 PrivateKey = $server
 
 [Peer]
