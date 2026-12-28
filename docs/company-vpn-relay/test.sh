@@ -75,7 +75,7 @@ r ip route get 192.0.2.80 | grep -q 'dev pppcorp'
 r ip route get 203.0.113.2 | grep -q 'dev wan0'
 # The same HTTPS IP listens on both exits; differing bodies identify the actual exit.
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/key.pem" -out "$work/cert.pem" \
-  -subj /CN=web.example.invalid -addext subjectAltName=DNS:web.example.invalid -days 1 >/dev/null 2>&1
+  -subj /CN=web.example.invalid -addext subjectAltName=DNS:web.example.invalid,IP:192.0.2.80 -days 1 >/dev/null 2>&1
 mkdir "$work/corp" "$work/wan"
 printf 'corp-exit\n' > "$work/corp/index.html"
 printf 'wan-exit\n' > "$work/wan/index.html"
@@ -90,6 +90,8 @@ sed -e "s|/etc/squid/company-relay.hosts|$work/hosts|" \
 cp "$root/squid.hosts.example" "$work/hosts"
 chmod 755 "$work" # Squid workers must be able to read the hosts mapping.
 install -o proxy -m 0600 /dev/null "$work/cache.log"
+install -d -o proxy -m 0755 "$work/run"
+printf 'pid_filename %s/run/squid.pid\n' "$work" >> "$work/squid.conf"
 r squid -k parse -f "$work/squid.conf" > "$work/parse.log" 2>&1 || { cat "$work/parse.log"; exit 1; }
 r squid --foreground -d1 -f "$work/squid.conf" > "$work/squid.log" 2>&1 &
 for _ in {1..30}; do
@@ -142,4 +144,29 @@ else:
     raise SystemExit('VPN DNS failure incorrectly fell back to WAN')
 PY
 echo 'PASS: company DNS failure does not fall back to WAN'
+ip -n "$relay" route add 192.0.2.80/32 dev pppcorp
+r env PYTHONPATH="$root/homeapp" /usr/bin/python3 - "$root" "$relay_ip" "$phone_ip" "$work" <<'PY'
+from pathlib import Path
+import sys
+from settings import render
+
+root, relay, phone, work = sys.argv[1:]
+output = render(dict(vpn_ip='203.0.113.5', ike_id='', site='192.0.2.80', phone_ip=phone,
+                     account='fixture-user', password='fixture-password', psk='fixture-example'),
+                relay, Path(root), site_ip='192.0.2.80')
+path = Path(work)
+(path / 'hosts').write_text(output['company-relay.hosts'])
+(path / 'squid.conf').write_text(output['squid.conf'].replace('/etc/squid/company-relay.hosts', str(path / 'hosts'))
+                                .replace('cache_log /dev/null', f'cache_log {path}/cache.log')
+                                + f'pid_filename {path}/run/squid.pid\n')
+PY
+r squid -k reconfigure -f "$work/squid.conf"
+for _ in {1..20}; do
+  if request https://192.0.2.80/index.html 2>/dev/null | grep -qx corp-exit; then break; fi
+  sleep 0.25
+done
+request https://192.0.2.80/index.html | grep -qx corp-exit
+[[ $(p curl --max-time 3 -sS -o /dev/null -w '%{http_connect}' --noproxy '' \
+  --proxy "http://$relay_ip:3128" https://web.example.invalid 2>/dev/null) == 403 ]]
+echo 'PASS: literal IPv4 reaches only the configured HTTPS target without company DNS'
 echo 'PASS: Tailscale node-to-node, no subnet/exit route, company-only TLS path, proxy ACL and WAN fail-closed'

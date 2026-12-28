@@ -27,17 +27,33 @@ def hostname(value):
     return value.lower()
 
 
+def is_ipv4_literal(host):
+    return host.replace('.', '').isdigit()
+
+
+def host_address(value):
+    return ipv4(value) if is_ipv4_literal(value) else hostname(value)
+
+
+def check_target_ip(address, endpoint):
+    if address in (endpoint, '10.0.2.2', '10.0.2.15') or ipaddress.ip_address(address) in TAILNET:
+        raise ValueError('target IP conflicts with relay networking')
+
+
 def validate(raw):
     if not isinstance(raw, dict) or any(not isinstance(raw.get(k), str) for k in FIELDS):
         raise ValueError('incomplete settings')
     out = {key: raw[key] for key in FIELDS}
-    for key in ('vpn_ip', 'phone_ip'):
-        out[key] = ipv4(out[key])
+    out['phone_ip'] = ipv4(out['phone_ip'])
+    for key in ('vpn_ip', 'site'):
+        out[key] = host_address(out[key])
     if ipaddress.ip_address(out['phone_ip']) not in TAILNET:
         raise ValueError('conflicting addresses')
-    out['site'] = hostname(out['site'])
-    ike = out['ike_id'] or out['vpn_ip']
-    out['ike_id'] = '@' + hostname(ike[1:]) if ike.startswith('@') else ipv4(ike)
+    if is_ipv4_literal(out['site']):
+        check_target_ip(out['site'], out['vpn_ip'])
+    ike = out['ike_id']
+    if ike:
+        out['ike_id'] = '@' + hostname(ike[1:]) if ike.startswith('@') else ipv4(ike)
     for key in SECRETS:
         s = out[key]
         # Both daemons accept simple quoted strings, but their escaping formats differ.
@@ -65,15 +81,15 @@ def atomic_json(path, data, mode=0o600):
     atomic_write(path, json.dumps(data) + '\n', mode)
 
 
-def render(cfg, relay, folder, site_ip=None):
+def render(cfg, relay, folder, site_ip=None, *, vpn_ip=None):
     c = validate(cfg)
+    endpoint = ipv4(vpn_ip or c['vpn_ip'])
     relay = ipv4(relay)
-    if ipaddress.ip_address(relay) not in TAILNET or relay in (c['vpn_ip'], c['phone_ip']):
+    if ipaddress.ip_address(relay) not in TAILNET or relay == c['phone_ip'] or ipaddress.ip_address(endpoint) in TAILNET:
         raise ValueError('invalid relay address')
     if site_ip is not None:
         site_ip = ipv4(site_ip)
-        if site_ip in (c['vpn_ip'], '10.0.2.2', '10.0.2.15') or ipaddress.ip_address(site_ip) in TAILNET:
-            raise ValueError('target IP conflicts with relay networking')
+        check_target_ip(site_ip, endpoint)
 
     def template(name, replacements):
         result = (folder / (name + '.example')).read_text()
@@ -87,9 +103,9 @@ def render(cfg, relay, folder, site_ip=None):
         nft = '\n'.join(line for line in nft.splitlines() if 'ip daddr $site4 tcp dport 443' not in line) + '\n'
     result = {
         'relay.nft': nft,
-        'ipsec.conf': template('ipsec.conf', {'right=\n': f"right={c['vpn_ip']}\n", 'rightid=\n': f"rightid={c['ike_id']}\n"}),
+        'ipsec.conf': template('ipsec.conf', {'right=\n': f"right={endpoint}\n", 'rightid=\n': f"rightid={c['ike_id'] or endpoint}\n"}),
         'ipsec.secrets': ': PSK "{}"\n'.format(c['psk']),
-        'xl2tpd.conf': template('xl2tpd.conf', {'lns =\n': f"lns = {c['vpn_ip']}\n"}),
+        'xl2tpd.conf': template('xl2tpd.conf', {'lns =\n': f'lns = {endpoint}\n'}),
         'company-relay': template('ppp.options', {}) + (
             'name "{}"\nhide-password\nnolog\nusepeerdns\n'
             'ip-up-script /opt/company-vpn-relay/homeapp/peer-dns.sh\nip-down-script /bin/true\n'
@@ -98,5 +114,5 @@ def render(cfg, relay, folder, site_ip=None):
     }
     if site_ip is not None:
         result['squid.conf'] = template('squid.conf', {'web.example.invalid': c['site'], **tail_ips})
-        result['company-relay.hosts'] = f"{site_ip} {c['site']}\n"
+        result['company-relay.hosts'] = '' if is_ipv4_literal(c['site']) else f"{site_ip} {c['site']}\n"
     return result

@@ -3,6 +3,7 @@ import stat
 import tempfile
 import time
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -80,6 +81,52 @@ class TestHomeapp(unittest.TestCase):
         response = self.send('POST', form={**FIELDS, 'action':'save', 'psk':bad}, origin=f'https://{HOST}')
         self.assertEqual(response.status_code, 400)
         self.assertNotIn('never-echo-this', response.get_data(as_text=True))
+        self.assertFalse(self.path.exists())
+
+    def test_long_vpn_hostname_can_be_entered_saved_and_copied(self):
+        host = 'www5160ui.example.invalid'
+
+        class Fields(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == 'input' and attrs.get('name') == 'vpn_ip':
+                    self.endpoint = attrs
+
+        fields = Fields()
+        fields.feed(self.send().get_data(as_text=True))
+        self.assertGreaterEqual(int(fields.endpoint.get('maxlength', '253')), len(host))
+        response = self.send('POST', form={**FIELDS, 'vpn_ip': host, 'ike_id': '', 'action': 'save'}, origin=f'https://{HOST}')
+        self.assertEqual(response.status_code, 303)
+        page = self.send().get_data(as_text=True)
+        fields.feed(page)
+        self.assertEqual(fields.endpoint['value'], host)
+        self.assertIn('data-copy="vpn_ip"', page)
+        config = render(json.loads(self.path.read_text()), '100.64.0.1', Path(__file__).resolve().parents[1], vpn_ip='203.0.113.5')
+        self.assertIn('right=203.0.113.5\n', config['ipsec.conf'])
+        self.assertIn('rightid=203.0.113.5\n', config['ipsec.conf'])
+        self.assertIn('lns = 203.0.113.5\n', config['xl2tpd.conf'])
+
+    def test_target_field_accepts_literal_ipv4(self):
+        target = '192.0.2.80'
+        response = self.send('POST', form={**FIELDS, 'site': target, 'action': 'save'}, origin=f'https://{HOST}')
+        self.assertEqual(response.status_code, 303)
+        saved = json.loads(self.path.read_text())
+        self.assertEqual(saved['site'], target)
+        self.assertNotIn('site_ip', saved)
+        self.assertIn('192[.]0[.]2[.]80', self.send().get_data(as_text=True))
+        src = Path(__file__).resolve().parents[1]
+        config = render(saved, '100.64.0.1', src, site_ip=target)
+        self.assertIn('acl site dstdomain -n 192.0.2.80\n', config['squid.conf'])
+        self.assertIn('define site4 = 192.0.2.80\n', config['relay.nft'])
+        for invalid in ('999.0.0.1', '127.0.0.1', 'https://web.example.invalid', '192.0.2.80:443'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate({**FIELDS, 'site': invalid})
+
+    def test_conflicting_literal_target_is_rejected_before_saving(self):
+        for target in (FIELDS['vpn_ip'], '10.0.2.2', '100.64.0.10'):
+            with self.subTest(target=target):
+                response = self.send('POST', form={**FIELDS, 'site': target, 'action': 'save'}, origin=f'https://{HOST}')
+                self.assertEqual(response.status_code, 400)
         self.assertFalse(self.path.exists())
 
     def test_render_checks_inputs_and_separates_secret_files(self):

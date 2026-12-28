@@ -16,7 +16,7 @@ Cloudflare 側は `Homeapp` のホスト全体を既存管理画面と同じオ�
 ## スマホから設定
 
 1. 既存 Tailscale をオンにし、Access で上記 URL にログインする。
-2. スマホの Tailscale IPv4、会社 VPN の IPv4・必要なら IKE ピア ID、対象ドメイン、会社のアカウント名・パスワード・共有シークレットを入れ、「保存して接続」。対象サイトの IPv4 は入力しない。PPP 接続時に通知された会社 DNS をそのトンネル内で使い、IPv4 の A レコードが見つからなければ中継しない。再接続時に再解決する。認証欄は入力済み表示だけになる。会社条件は [親 README](../README.md) を参照。対象は HTTPS/WSS、IKEv1 メインモード・ESP トランスポート・CHAP/MS-CHAPv2 を想定する。引用符・バックスラッシュ・制御文字や非 ASCII を含む資格情報は自動設定に対応しない。空欄で既存の認証値を維持できる。
+2. スマホの Tailscale IPv4、会社 VPN の接続先（ドメインまたは IPv4）・必要なら IKE ピア ID、対象サイト（ドメインまたは IPv4）、会社のアカウント名・パスワード・共有シークレットを入れ、「保存して接続」。対象サイトがドメインなら PPP で通知された会社 DNS だけを使い、IPv4 が見つからなければ中継しない。対象サイトが IPv4 なら DNS は不要だが、HTTPS の証明書がその IP に有効であること。認証欄は入力済み表示だけになる。会社条件は [親 README](../README.md) を参照。対象は HTTPS/WSS、IKEv1 メインモード・ESP トランスポート・CHAP/MS-CHAPv2 を想定する。引用符・バックスラッシュ・制御文字や非 ASCII を含む資格情報は自動設定に対応しない。空欄で既存の認証値を維持できる。
 3. 状態を更新し、「接続済み（会社向け経路あり）」を確認する。Firefox Android の FoxyProxy で画面に表示した VM の Tailscale IPv4 とポート 3128 をプロキシにし、表示された Include Regex を追加してパターンモードにする。会社サイトの HTTPS URL と別サイトの両方を確認する。ブラウザー以外は対象外。
 
 設定画面は非 root。入力は VM の `/var/lib/homeapp-vpn/settings.json`（`0600`）に保存し、専用 systemd ジョブが形式を再検査して、既知の IPsec/PPP 設定パスへ `0600` で反映する。生のコマンド出力や入力値を画面・アプリログへ転送しない。設定ミスや VPN 切断時は会社サイトを WAN に迂回させない。接続状態は VM の PPP 経路と Squid を示し、実サイトの TLS やログイン状態はスマホから別途確認する。オフにするには、この VM のみで `sudo systemctl disable --now homeapp-tunnel homeapp-vpn company-vpn-apply.path company-vpn-apply.service` と `sudo systemctl stop squid xl2tpd strongswan-starter`。設定ファイルを含むこの VM のスナップショット・バックアップも機密扱いする。
