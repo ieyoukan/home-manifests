@@ -47,7 +47,10 @@ class HermesMock:
         if (self.scenario == "failed" or (self.scenario == "retry" and run_id == "mock-1")
                 or any(approval["choice"] == "deny" for approval in self.approvals)):
             return {"status": "failed", "error": "mock failure"}
-        return {"status": "completed", "output": "mock complete"}
+        response = {"status": "completed", "output": "mock complete"}
+        if self.scenario == "retry":
+            response["runtime"] = {"model": "served-model", "provider": "served-provider"}
+        return response
 
     async def approve(self, run_id: str, request: Request):
         assert run_id == "mock-1"
@@ -121,6 +124,31 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(mock.inputs), 2)
             self.assertIn("mock failure", mock.inputs[1]["input"])
             self.assertEqual(mock.inputs[1]["session_id"], "mock-session")
+
+    async def test_model_selection_is_forwarded_on_every_attempt_and_recorded(self):
+        async with self.client("retry") as (client, mock):
+            selection = {"model": "requested-model", "provider": "requested-provider"}
+            options = {"model_options": {"reasoning": {"effort": "high"}, "fast": False}}
+            response = await client.post("/runs", json={"task": "check", **selection, **options})
+            self.assertEqual(response.status_code, 202)
+            run = await self.wait(client, "/runs/" + response.json()["run_id"], "completed")
+            self.assertEqual(len(mock.inputs), 2)
+            for payload, session in zip(mock.inputs, (None, "mock-session")):
+                self.assertEqual({key: payload.get(key) for key in selection | options}, selection | options)
+                self.assertEqual(payload.get("session_id"), session)
+            self.assertEqual({key: run[key] for key in selection}, selection)
+            self.assertEqual(run["effective_model"], "served-model")
+            self.assertEqual(run["effective_provider"], "served-provider")
+            self.assertNotIn("model_options", run)
+            self.assertEqual((await client.get("/runs")).json(), [run])
+            self.assertNotIn("requested-model", (await client.get("/metrics")).text)
+
+    async def test_invalid_model_selection_is_rejected(self):
+        async with self.client() as (client, mock):
+            for fields in ({"model": "   "}, {"provider": 123}, {"model_options": []}):
+                with self.subTest(fields=fields):
+                    self.assertEqual((await client.post("/runs", json={"task": "check", **fields})).status_code, 422)
+            self.assertEqual(mock.inputs, [])
 
     async def test_retry_cap(self):
         async with self.client("failed") as (client, mock):
@@ -301,7 +329,8 @@ def smoke():
                         time.sleep(0.1)
                 else:
                     raise AssertionError("HTTP startup timed out")
-                response = client.post("/runs", json={"task": "smoke", "purpose": "local HTTP"})
+                selection = {"model": "smoke-model", "provider": "smoke-provider"}
+                response = client.post("/runs", json={"task": "smoke", "purpose": "local HTTP", **selection})
                 assert response.status_code == 202, response.text
                 print("POST /runs", response.status_code, response.json())
                 path = "/runs/" + response.json()["run_id"]
@@ -314,6 +343,7 @@ def smoke():
                     time.sleep(0.1)
                 else:
                     raise AssertionError(response.text)
+                assert {key: response.json()[key] for key in selection} == selection
                 print("GET /runs/{id}", response.status_code, response.json())
                 event = {"agent": "muse", "external_id": "http-smoke"}
                 started = client.post("/runs/events", json={**event, "status": "running"}).raise_for_status().json()

@@ -24,13 +24,29 @@ FastAPI で受け付け、LangGraph の `intake → dispatch → poll → verify
 
 | メソッドとパス | 用途 |
 | --- | --- |
-| `POST /runs` | `{"task":"…","purpose":"…","session":"…"}` を受け付け、`202` で `run_id` / `status` を返す。`purpose` と `session` は任意。 |
+| `POST /runs` | `202` で `run_id` / `status` を返す。`task` は必須、`purpose`、`session`、`model`、`provider`、`model_options` は任意。 |
 | `POST /runs/events` | Muse などが実行状態や heartbeat を報告する。`200` で台帳エントリまたは `{"ok":true}` を返す。 |
-| `GET /runs`, `GET /runs/{id}` | 目的、agent、現在ノード、開始・更新時刻（Unix 秒）、承認待ち、結果要約を返す。 |
+| `GET /runs`, `GET /runs/{id}` | 目的、agent、現在ノード、開始・更新時刻（Unix 秒）、承認待ち、結果要約、Hermes のモデル選択を返す。 |
 | `POST /runs/{id}/approval` | 承認待ちの `approval` を確認し、`{"choice":"once"}` などを送る。`once` / `session` / `always` / `deny` のうち Hermes が許した選択肢のみ。`approval.request_id` があれば、承認対象の取り違えを防ぐため同じ `request_id` を一緒に送る。 |
 | `GET /metrics`, `GET /healthz` | 認証なし。クラスタ内の Prometheus と Kubernetes プローブ用。 |
 
 承認待ちで通常のポーリングを中断し、承認 API の応答後に再開します。Hermes 側の期限切れや別経路の決着を拾うため、待機中は約1分ごとに状態を再確認します。台帳には目的・結果・承認文面が出るため、トークンの共有は必要な利用者に限ってください。
+
+### Hermes のモデルを指定する
+
+`POST /runs` の JSON に `model` と `provider` を指定します。タスク文にモデル名を書いても選択には使われません。
+
+```json
+{"task":"変更差分をレビューする","purpose":"PR レビュー","model":"gpt-6.2-sol","provider":"openai-codex"}
+```
+
+指定されたフィールドは再試行も含めて Hermes の `POST /v1/runs` に渡します。`model_options` は Hermes が解釈する任意の JSON オブジェクトです。省略または `null` のフィールドは送信しません。モデルを指定しない既存の呼び出しは従来どおりです。
+
+1目的＝1セッション＝1モデル系統を守ります。新しい目的やモデル系統に切り替えるときは `session` を省略して新規セッションを開始し、同じセッション中で `/model` を切り替えません。Hermes の優先順位は、セッションの `/model` 上書き、`model_routes` のエイリアス、リクエストの `model` / `provider`、グローバル既定値の順です。
+
+認証付きの `GET /runs` または `GET /runs/{id}` では、`model` / `provider` が指定値、`effective_model` / `effective_provider` が最終試行で Hermes が返した実行値です。実行値が返らない場合は `null` で、指定値を実行値とは見なしません。`model_options` は台帳に出しません。
+
+モデル候補の確認は Hermes API server に対する認証付き `GET /api/model/options?refresh=1&include_unconfigured=false` を使い、同じ provider 行の `slug` とモデル ID を組にします。`GET /v1/models` は互換用の Hermes 名だけを返すため、候補一覧には使いません。
 
 ### 外部エージェントのイベント
 
@@ -48,7 +64,7 @@ FastAPI で受け付け、LangGraph の `intake → dispatch → poll → verify
 
 ## 監視
 
-ServiceMonitor が30秒間隔で取得します。既存 Grafana の `Agents` フォルダーに `Agent Orchestrator` を追加します。個々の run の詳細はダッシュボードではなく認証付きの台帳で確認します。
+ServiceMonitor が30秒間隔で取得します。既存 Grafana の `Agents` フォルダーに `Agent Orchestrator` を追加します。ダッシュボードのリンクから台帳の確認手順を参照できます。個々の run のモデルは認証付きの台帳で確認し、任意のモデル名を Prometheus のラベルにはしません。
 
 | メトリクス | ラベル・内容 |
 | --- | --- |
