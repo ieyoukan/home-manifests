@@ -78,7 +78,7 @@ def load_firewall():
     call('/usr/sbin/nft', '-f', '/etc/nftables.conf')
 
 
-def apply_new(raw):
+def prepare(raw):
     cfg = validate(raw)
     vpn_ip = cfg['vpn_ip']
     if not is_ipv4_literal(vpn_ip):
@@ -89,6 +89,12 @@ def apply_new(raw):
         vpn_ip = addresses[0]
     relay_ip = wait_for(lambda: call('/usr/bin/tailscale', 'ip', '-4', output=True, timeout=2).strip(), 15)
     rendered = render(cfg, relay_ip, TEMPLATES, vpn_ip=vpn_ip)
+    literal = cfg['site'] if is_ipv4_literal(cfg['site']) else None
+    site_config = render(cfg, relay_ip, TEMPLATES, literal, vpn_ip=vpn_ip) if literal else None
+    return cfg, relay_ip, vpn_ip, rendered, site_config
+
+
+def apply_new(cfg, relay_ip, vpn_ip, rendered, site_config):
     call(SYSTEMCTL, 'stop', *DAEMONS)
     PEER_DNS.unlink(missing_ok=True)
     install(rendered)
@@ -101,9 +107,8 @@ def apply_new(raw):
 
     wait_for(PEER_DNS.is_file, 20)
 
-    if is_ipv4_literal(cfg['site']):
+    if site_config is not None:
         site_ip = cfg['site']
-        site_config = render(cfg, relay_ip, TEMPLATES, site_ip, vpn_ip=vpn_ip)
     else:
         try:
             candidates = resolve_company(cfg['site'], PEER_DNS.read_text().splitlines())
@@ -138,13 +143,16 @@ def main():
         return 1
     revision = raw['revision']
     atomic_json(STATUS, {'revision': revision, 'state': 'connecting'}, 0o644)
+    prepared = None
     try:
-        site_ip = apply_new(raw)
+        prepared = prepare(raw)
+        site_ip = apply_new(*prepared)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        try:
-            call(SYSTEMCTL, 'stop', *DAEMONS)
-        except (OSError, subprocess.SubprocessError):
-            pass
+        if prepared is not None:
+            try:
+                call(SYSTEMCTL, 'stop', *DAEMONS)
+            except (OSError, subprocess.SubprocessError):
+                pass
         state = 'dns_failed' if isinstance(exc, CompanyDNSError) else 'failed'
         atomic_json(STATUS, {'revision': revision, 'state': state}, 0o644)
         return 1

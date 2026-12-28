@@ -122,6 +122,13 @@ class TestHomeapp(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 validate({**FIELDS, 'site': invalid})
 
+    def test_conflicting_literal_target_is_rejected_before_saving(self):
+        for target in (FIELDS['vpn_ip'], '10.0.2.2', '100.64.0.10'):
+            with self.subTest(target=target):
+                response = self.send('POST', form={**FIELDS, 'site': target, 'action': 'save'}, origin=f'https://{HOST}')
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(self.path.exists())
+
     def test_render_checks_inputs_and_separates_secret_files(self):
         src = Path(__file__).resolve().parents[1]
         cfg = validate(FIELDS)

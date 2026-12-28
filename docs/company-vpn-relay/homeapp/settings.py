@@ -35,6 +35,11 @@ def host_address(value):
     return ipv4(value) if is_ipv4_literal(value) else hostname(value)
 
 
+def check_target_ip(address, endpoint):
+    if address in (endpoint, '10.0.2.2', '10.0.2.15') or ipaddress.ip_address(address) in TAILNET:
+        raise ValueError('target IP conflicts with relay networking')
+
+
 def validate(raw):
     if not isinstance(raw, dict) or any(not isinstance(raw.get(k), str) for k in FIELDS):
         raise ValueError('incomplete settings')
@@ -44,6 +49,8 @@ def validate(raw):
         out[key] = host_address(out[key])
     if ipaddress.ip_address(out['phone_ip']) not in TAILNET:
         raise ValueError('conflicting addresses')
+    if is_ipv4_literal(out['site']):
+        check_target_ip(out['site'], out['vpn_ip'])
     ike = out['ike_id']
     if ike:
         out['ike_id'] = '@' + hostname(ike[1:]) if ike.startswith('@') else ipv4(ike)
@@ -82,8 +89,7 @@ def render(cfg, relay, folder, site_ip=None, *, vpn_ip=None):
         raise ValueError('invalid relay address')
     if site_ip is not None:
         site_ip = ipv4(site_ip)
-        if site_ip in (endpoint, '10.0.2.2', '10.0.2.15') or ipaddress.ip_address(site_ip) in TAILNET:
-            raise ValueError('target IP conflicts with relay networking')
+        check_target_ip(site_ip, endpoint)
 
     def template(name, replacements):
         result = (folder / (name + '.example')).read_text()
