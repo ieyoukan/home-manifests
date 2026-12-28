@@ -14,6 +14,7 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
+trap 'printf "Smoke test failed at line %s\n" "$LINENO" >&2' ERR
 for ns in "$relay" "$phone" "$corp" "$wan"; do
   ip netns add "$ns"
   ip -n "$ns" link set lo up
@@ -38,7 +39,9 @@ r sysctl -qw net.ipv4.ip_forward=1 # Exercise the firewall even if forwarding is
 "$root/make-wireguard" "$work/config" 198.51.100.1
 [[ $(stat -c %a "$work/config/wgcorp.conf") == 600 ]]
 [[ $(stat -c %a "$work/config/phone.conf") == 600 ]]
-! "$root/make-wireguard" "$work/config" 198.51.100.2 2>/dev/null
+if "$root/make-wireguard" "$work/config" 198.51.100.2 2>/dev/null; then
+  echo 'Existing key directory was accepted' >&2; exit 1
+fi
 qrencode -t PNG -o "$work/phone.png" < "$work/config/phone.conf"
 r wg-quick up "$work/config/wgcorp.conf"
 p wg-quick up "$work/config/phone.conf"
@@ -47,6 +50,8 @@ p ip route get 192.0.2.80 | grep -q 'dev mobile'
 r nft -f "$root/relay.nft.example"
 mkdir "$work/ppp"
 cp "$root/squid.hosts.example" "$work/ppp/company-relay.hosts"
+# $1 and $2 belong to the shell in the private mount namespace.
+# shellcheck disable=SC2016
 r unshare -m --propagation private bash -ec 'mount --bind "$1" /etc/squid; PPP_IFACE=pppcorp PPP_IPPARAM=company-relay "$2"' _ "$work/ppp" "$root/ppp-ip-up"
 r ip route get 192.0.2.80 | grep -q 'dev pppcorp'
 r ip route get 203.0.113.2 | grep -q 'dev wan0'
@@ -70,6 +75,7 @@ for _ in {1..30}; do
   if r ss -Hltn 'sport = :3128' | grep -q '10.147.53.1:3128'; then break; fi
   sleep 0.5
 done
+r ss -Hltn 'sport = :3128' | grep -q '10.147.53.1:3128' || { cat "$work/squid.log"; exit 1; }
 request() {
   p curl --noproxy '' --proxy http://10.147.53.1:3128 --cacert "$work/cert.pem" --max-time 5 -fsS "$@"
 }
@@ -79,11 +85,15 @@ p wg show phone latest-handshakes | awk '$2>0 {ok=1} END {exit !ok}'
   --proxy http://10.147.53.1:3128 https://other.example.invalid 2>/dev/null) == 403 ]]
 [[ $(p curl --max-time 3 -sS -o /dev/null -w '%{http_connect}' --noproxy '' \
   --proxy http://10.147.53.1:3128 https://192.0.2.80 2>/dev/null) == 403 ]]
-! p curl --max-time 2 -fsS http://198.51.100.1:3128 2>/dev/null
+if p curl --noproxy '*' --max-time 2 -fsS http://198.51.100.1:3128 2>/dev/null; then
+  echo 'Proxy reachable outside WireGuard' >&2; exit 1
+fi
 # Remove the company route. The VM itself can reach the fake WAN origin, but the proxy must not.
 ip -n "$relay" route del 192.0.2.80/32
 r curl --max-time 3 -fsS --noproxy '*' --cacert "$work/cert.pem" \
   --resolve web.example.invalid:443:192.0.2.80 https://web.example.invalid/index.html | grep -qx wan-exit
-! request https://web.example.invalid/index.html 2>/dev/null
+if request https://web.example.invalid/index.html 2>/dev/null; then
+  echo 'Proxy fell back to WAN' >&2; exit 1
+fi
 r nft list chain inet company_relay output | grep -Eq 'meta skuid ("?proxy"?|13) counter packets [1-9]'
 echo 'PASS: WireGuard handshake, split route, TLS through company-only path, proxy ACL and WAN fail-closed'
