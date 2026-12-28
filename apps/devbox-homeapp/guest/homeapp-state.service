@@ -1,0 +1,9 @@
+[Unit]
+Description=Initialize Homeapp's separate persistent disk
+RequiresMountsFor=/state /access
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/install -d -m 0700 /state/tailscale
+ExecStart=/usr/bin/install -d -o homeapp-vpn -g homeapp-vpn -m 0700 /state/panel
+RemainAfterExit=yes

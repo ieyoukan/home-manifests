@@ -1,0 +1,10 @@
+[Unit]
+Description=Offer Tailscale enrollment to the authenticated Homeapp owner
+Requires=tailscaled.service
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/homeapp-tailnet
+UMask=0077
+LimitCORE=0

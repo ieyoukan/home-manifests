@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devbox-homeapp
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ieyoukan/home-manifests.git
+    targetRevision: main
+    path: apps/devbox-homeapp
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devbox
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

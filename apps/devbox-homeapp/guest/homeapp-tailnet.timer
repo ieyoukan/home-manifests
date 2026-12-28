@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the state of the Homeapp tailnet node
+
+[Timer]
+OnBootSec=12s
+OnUnitInactiveSec=30s
+
+[Install]
+WantedBy=timers.target

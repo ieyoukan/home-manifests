@@ -16,6 +16,8 @@ body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-si
 <small>Homeapp / 管理</small>
 <h1>会社 VPN の設定</h1>
 <section class="status" aria-label="接続状態"><strong>接続状態</strong><p>{{ info }}</p></section>
+{% if enrollment %}<p><a class="reload" href="{{ enrollment }}">Tailscaleに参加（GitHub）</a> スマホと同じGitHubアカウントを使います。</p>{% endif %}
+{% if tail_pending %}<p>Tailscaleの管理画面「Machines」でこの端末を承認してください。</p>{% endif %}
 <form action="/vpn/" method="post" autocomplete="off">
 <fieldset>
 <legend>接続先と対象サイト</legend>
