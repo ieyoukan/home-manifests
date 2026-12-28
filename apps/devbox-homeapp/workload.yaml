@@ -60,10 +60,11 @@ spec:
           resources:
             requests:
               cpu: 150m
-              memory: 850Mi
+              memory: 1300Mi
             limits:
               cpu: '1'
-              memory: 1200Mi
+              # TCG translation and boot-time disk cache are outside the guest's 768 MiB.
+              memory: 2500Mi
           volumeMounts:
             - name: state
               mountPath: /data
