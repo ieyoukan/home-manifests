@@ -1,6 +1,6 @@
 # devbox 側の Homeapp VPN
 
-管理画面は https://homeapp.youkan.uk/vpn/。既存の `devbox` Namespace に独立した `devbox-homeapp` Deployment と PVC を置く。既存の devbox/Hermes Deployment・PVC、Misskey、ノードの権限やネットワーク、他の Tunnel は変更しない。Proxmox で VM は追加しない。L2TP/PPP・XFRM をホスト権限なしで使うため、VPN の Linux カーネルだけを companion Pod 内の非特権 QEMU で動かす。ホスト NIC、KVM、socket、ServiceAccount token を渡さない。外側の cloudflared と画面は Pod の loopback 経由でつなぎ、Kubernetes Service・Ingress・NodePort を作らない。会社 VPN のピアはパブリック IPv4 と NAT-T 対応が必要（Pod から宅内やクラスタへのアクセスは禁止）。
+管理画面は https://homeapp.youkan.uk/vpn/。既存の `devbox` Namespace と worker に独立した `devbox-homeapp` Deployment と PVC を置く。既存の devbox/Hermes Deployment・PVC、Misskey、ノードの権限やネットワーク、他の Tunnel は変更しない。Proxmox で VM は追加しない。L2TP/PPP・XFRM をホスト権限なしで使うため、VPN の Linux カーネルだけを companion Pod 内の非特権 QEMU で動かす。ホスト NIC、KVM、socket、ServiceAccount token を渡さない。外側の cloudflared と画面は Pod の loopback 経由でつなぎ、Kubernetes Service・Ingress・NodePort を作らない。会社 VPN のピアはパブリック IPv4 と NAT-T 対応が必要（Pod から宅内やクラスタへのアクセスは禁止）。
 
 ## スマホで最初に行うこと
 

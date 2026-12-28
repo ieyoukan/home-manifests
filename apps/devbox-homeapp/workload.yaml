@@ -6,7 +6,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
-  storageClassName: proxmox-data
+  storageClassName: proxmox-monaka
   resources:
     requests:
       storage: 2Gi
@@ -32,6 +32,7 @@ spec:
       terminationGracePeriodSeconds: 35
       nodeSelector:
         kubernetes.io/arch: amd64
+        kubernetes.io/hostname: k3s-worker-1
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
