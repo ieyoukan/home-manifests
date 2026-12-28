@@ -2,6 +2,8 @@
 
 [構成図（HTML、オフライン閲覧可）](architecture.html)。このディレクトリは手動導入用で、Argo CD や k3s からは適用しない。**既存の k3s ノードや Misskey ホストに下記を適用しない。**
 
+Web UI を使う通常の導入は [Homeapp の専用 VM 導入手順](homeapp/README.md) から開始する。以下は設定画面を使わない場合の手動手順であり、Web UI と並行して同じ設定を編集しない。
+
 スマホは既存 tailnet で専用 VM の Tailscale IP に接続するだけ。VM 自身が HTTPS の CONNECT を中継するため、**subnet route、exit node、IP フォワーディング、自宅ルーターのポート転送はいずれも不要**。VM は他ノードの subnet route も受け入れない。
 
 Tailscale の IP ルートでは同じ IP を共有するホストを区別できないため、Firefox Android の FoxyProxy（パターンモード）と、スマホの Tailscale IPv4 から VM の Tailscale IPv4 宛てだけを許可する Squid を使う。対象の HTTPS と同じホストへの WSS は CONNECT で中継し、TLS はブラウザーとサイトの間で終端する。Chrome・ネイティブアプリ・拡張が無効なタブは従来の経路のまま。URL は `https://` で開く。他ドメインへのリダイレクトと別ホストのリソースも従来の経路になる。

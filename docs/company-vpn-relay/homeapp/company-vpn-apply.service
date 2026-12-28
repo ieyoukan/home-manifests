@@ -1,0 +1,16 @@
+[Unit]
+Description=Apply settings and dial the company VPN on the dedicated VM
+Requires=nftables.service tailscaled.service
+After=nftables.service tailscaled.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/homeapp-vpn/settings.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/company-vpn-relay/homeapp/apply.py
+TimeoutStartSec=180
+UMask=0077
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

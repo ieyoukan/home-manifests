@@ -1,0 +1,3 @@
+# Copy to /etc/homeapp-vpn/access.conf (root:root 0600).
+HOMEAPP_ACCESS_AUD=
+HOMEAPP_OWNER_EMAIL=

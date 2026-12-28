@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>会社 VPN | Homeapp</title>
+<style>
+:root{font:16px/1.6 "Hiragino Sans","Noto Sans JP",sans-serif;color:#183631;background:#f6f7f0}
+body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-size:1.8rem;line-height:1.25;margin:.15rem 0 .7rem}small{display:block;color:#415d55}.status{border:1px solid #608479;background:#e5efe8;padding:.75rem 1rem;border-radius:.35rem}.status p{margin:0}.status strong{display:block}fieldset{min-width:0;margin:1.25rem 0;padding:.9rem 1rem 1.1rem;border:1px solid #798f86;border-radius:.35rem}legend{padding:0 .3rem;font-weight:700}label{display:block;margin:.65rem 0}.flag{display:inline;color:#435d55;font-size:.85rem}input,button,.reload{box-sizing:border-box;font:inherit;min-height:44px;border-radius:.3rem}input{display:block;width:100%;background:#fff;color:#122d28;border:1px solid #617b71;padding:.45rem .65rem}button,.reload{display:inline-flex;align-items:center;padding:.45rem .8rem;margin:.3rem .4rem .3rem 0;border:1px solid #275e4b}.primary{background:#225541;color:white;font-weight:700}button:not(.primary),.reload{background:transparent;color:inherit}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #ac6216;outline-offset:2px}.note{border-top:1px solid #8aa094;padding-top:.8rem}
+@media(prefers-color-scheme:dark){:root{background:#172822;color:#eff8f2}small,.flag{color:#c3dacc}.status{background:#233e34;border-color:#709d8a}input{background:#1c3029;color:#eff8f2;border-color:#8cafa0}button,.reload{border-color:#8cafa0}.primary{background:#aee4c7;color:#142d24}}
+</style>
+</head>
+<body>
+<main>
+<small>Homeapp / 管理</small>
+<h1>会社 VPN の設定</h1>
+<section class="status" aria-label="接続状態"><strong>接続状態</strong><p>{{ info }}</p></section>
+<form action="/vpn/" method="post" autocomplete="off">
+<fieldset>
+<legend>接続先と対象サイト</legend>
+<label>会社 VPN の IPv4<input name="vpn_ip" value="{{ saved.get('vpn_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
+<label>IKE ピア ID（任意）<input name="ike_id" value="{{ saved.get('ike_id', '') }}" maxlength="254" autocapitalize="none" spellcheck="false"><small>空欄なら会社 VPN の IPv4。FQDN を指定するときは先頭に @。</small></label>
+<label>対象ホスト名<input name="site" value="{{ saved.get('site', '') }}" placeholder="web.example.invalid" maxlength="253" autocapitalize="none" spellcheck="false" required></label>
+<label>対象サイトの会社側 IPv4<input name="site_ip" value="{{ saved.get('site_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
+<label>スマホの Tailscale IPv4<input name="phone_ip" value="{{ saved.get('phone_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
+</fieldset>
+<fieldset>
+<legend>会社 VPN の認証情報</legend>
+<small>初回は3項目とも入力。保存後は再表示せず、空欄なら変更しません。</small>
+{% for key, label in [('account','アカウント名'), ('password','パスワード'), ('psk','共有シークレット')] %}
+<label>{{ label }} <span class="flag">（{{ '入力済み' if saved.get(key) else '未入力' }}）</span><input type="password" name="{{ key }}" maxlength="240" autocomplete="new-password" {% if not saved.get(key) %}required{% endif %}></label>
+{% endfor %}
+</fieldset>
+<button class="primary" name="action" value="save">保存して接続</button><a class="reload" href="/vpn/">状態を更新</a>
+</form>
+{% if ready %}<form action="/vpn/" method="post"><button name="action" value="reconnect">保存済みの設定で再接続</button></form>{% endif %}
+<section class="note" aria-label="Firefox の設定">
+<strong>Android / Firefox</strong>
+<p>Tailscaleを有効にし、FoxyProxyのパターンモードで対象ホストだけにHTTPプロキシを設定します。この管理画面は対象に含めません。</p>
+{% if proxy_host %}<p>プロキシ：<code>{{ proxy_host }}:3128</code></p>{% endif %}
+{% if pattern %}<p>Include / Regex：<code>^(https|wss)://{{ pattern }}(:443)?/</code></p>{% endif %}
+</section>
+</main>
+</body>
+</html>

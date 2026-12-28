@@ -1,0 +1,25 @@
+[Unit]
+Description=Homeapp company VPN settings panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=homeapp-vpn
+Group=homeapp-vpn
+StateDirectory=homeapp-vpn
+StateDirectoryMode=0700
+EnvironmentFile=/etc/homeapp-vpn/access.conf
+WorkingDirectory=/opt/company-vpn-relay/homeapp
+ExecStart=/usr/bin/gunicorn --bind 127.0.0.1:8097 --workers 1 panel:create_app()
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+LimitCORE=0
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
