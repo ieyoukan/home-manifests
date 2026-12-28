@@ -28,6 +28,10 @@ jobs:
         run: |
           shellcheck docs/company-vpn-relay/{ppp-ip-up,test.sh,test-tailnet.sh}
           sudo bash docs/company-vpn-relay/test.sh
+      - name: Test the isolated full-tunnel route guard
+        run: |
+          shellcheck docs/company-vpn-relay/{exit-guard,test-exit-guard}.sh
+          sudo bash docs/company-vpn-relay/test-exit-guard.sh
       - name: Check the settings panel and deployment files
         run: |
           shellcheck docs/company-vpn-relay/homeapp/install.sh docs/company-vpn-relay/homeapp/peer-dns.sh
