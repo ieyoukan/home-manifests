@@ -61,7 +61,7 @@ install -m 0600 chap-secrets.example /etc/ppp/chap-secrets
 | ファイル | 入れる値 |
 | --- | --- |
 | `/etc/ipsec.conf` | `right=` に会社 VPN の IPv4。`rightid=` に会社指定の IKE ピア ID（IPv4、または FQDN ID なら `@` 付き） |
-| `/etc/ipsec.secrets` | コメントの例に従い、同じピア ID と共有シークレットを 1 行だけ追加 |
+| `/etc/ipsec.secrets` | コメントの例に従い、共有シークレットを `: PSK "…"` の 1 行だけ追加。専用 VM に他の IPsec 接続は置かず、接続先とピア ID は `ipsec.conf` で固定 |
 | `/etc/xl2tpd/xl2tpd.conf` | `lns =` に `right=` と同じ IPv4 |
 | `/etc/ppp/peers/company-relay` | `name "アカウント名"` を追加 |
 | `/etc/ppp/chap-secrets` | コメントの例に従い、同じアカウント名とパスワードを 1 行だけ追加。`company-relay` は固定 |

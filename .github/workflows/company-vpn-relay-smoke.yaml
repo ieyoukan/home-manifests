@@ -23,4 +23,4 @@ jobs:
       - name: Lint and run sandboxed WireGuard test
         run: |
           shellcheck docs/company-vpn-relay/{make-wireguard,ppp-ip-up,test.sh}
-          sudo env TMPDIR="$RUNNER_TEMP" bash docs/company-vpn-relay/test.sh
+          sudo bash docs/company-vpn-relay/test.sh
