@@ -1,0 +1,34 @@
+# Dedicated Ubuntu guest only. Replace the example IPv4 with the VPN-side web address.
+define site4 = 192.0.2.80
+
+table inet company_relay
+flush table inet company_relay
+table inet company_relay {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "wgcorp" ip saddr 10.147.53.2 ip daddr 10.147.53.1 tcp dport 3128 accept
+    iifname "wgcorp" drop
+    iifname "pppcorp" ct state established,related accept
+    iifname "pppcorp" drop
+    udp dport 1701 ipsec in reqid 42 accept
+    udp dport 1701 drop
+    iifname "lo" accept
+    ct state established,related accept
+    ip protocol udp udp sport 67 udp dport 68 accept
+    ip protocol udp udp dport { 500, 4500, 51820 } accept
+    ip protocol esp accept
+  }
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+  }
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid "proxy" oifname "wgcorp" ip saddr 10.147.53.1 ip daddr 10.147.53.2 tcp sport 3128 ct state established accept
+    meta skuid "proxy" oifname "pppcorp" ip daddr $site4 tcp dport 443 accept
+    meta skuid "proxy" counter drop
+    oifname "pppcorp" drop
+    udp sport 1701 ipsec out reqid 42 accept
+    udp sport 1701 drop
+    udp dport 1701 drop
+  }
+}

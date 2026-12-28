@@ -1,0 +1,11 @@
+http_port 10.147.53.1:3128
+cache_effective_user proxy
+hosts_file /etc/squid/company-relay.hosts
+acl phone src 10.147.53.2/32
+acl site dstdomain -n web.example.invalid
+acl tls_port port 443
+http_access allow phone CONNECT tls_port site
+http_access deny all
+cache deny all
+access_log none
+cache_log /dev/null

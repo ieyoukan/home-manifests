@@ -1,0 +1,15 @@
+ifname pppcorp
+ipparam company-relay
+nodefaultroute
+noproxyarp
+noipv6
+noauth
+refuse-eap
+refuse-pap
+refuse-mschap
+mtu 1360
+mru 1360
+lcp-echo-interval 20
+lcp-echo-failure 3
+# Add: name "COMPANY_ACCOUNT" (in the VM only)
+remotename company-relay

@@ -1,0 +1,8 @@
+[global]
+port = 1701
+
+[lac company-relay]
+; Fill in the same IPv4 as right= in ipsec.conf.
+lns =
+pppoptfile = /etc/ppp/peers/company-relay
+length bit = yes

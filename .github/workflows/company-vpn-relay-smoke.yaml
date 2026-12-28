@@ -1,0 +1,26 @@
+name: Company VPN relay smoke test
+on:
+  pull_request:
+    paths:
+      - docs/company-vpn-relay/**
+      - .github/workflows/company-vpn-relay-smoke.yaml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install smoke test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wireguard-tools nftables squid qrencode shellcheck
+          sudo systemctl stop squid
+          sudo modprobe wireguard
+      - name: Lint and run sandboxed WireGuard test
+        run: |
+          shellcheck docs/company-vpn-relay/{make-wireguard,ppp-ip-up,test.sh}
+          sudo env TMPDIR="$RUNNER_TEMP" bash docs/company-vpn-relay/test.sh
