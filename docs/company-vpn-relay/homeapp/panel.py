@@ -5,7 +5,7 @@ import subprocess
 from uuid import uuid4
 
 import jwt
-from flask import Flask, abort, redirect, render_template, request
+from flask import Flask, abort, g, redirect, render_template, request
 from jwt import PyJWKClient
 
 from settings import FIELDS, INPUT, SECRETS, STATUS, atomic_json, validate
@@ -50,6 +50,7 @@ def create_app(path=INPUT, status=STATUS, audience=None, owner=None):
 
     @app.before_request
     def security():
+        g.csp_nonce = uuid4().hex
         if request.host != HOST:
             abort(403)
         if not re.fullmatch('[a-f0-9]{64}', audience) or not owner:
@@ -73,7 +74,10 @@ def create_app(path=INPUT, status=STATUS, audience=None, owner=None):
     @app.after_request
     def headers(response):
         response.headers['Cache-Control'] = 'no-store'
-        response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        response.headers['Content-Security-Policy'] = (
+            f"default-src 'none'; script-src 'nonce-{g.csp_nonce}'; style-src 'unsafe-inline'; "
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        )
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         return response

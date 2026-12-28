@@ -21,9 +21,12 @@ body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-si
 <form action="/vpn/" method="post" autocomplete="off">
 <fieldset>
 <legend>接続先と対象サイト</legend>
-<label>会社 VPN の IPv4<input name="vpn_ip" value="{{ saved.get('vpn_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
-<label>IKE ピア ID（任意）<input name="ike_id" value="{{ saved.get('ike_id', '') }}" maxlength="254" autocapitalize="none" spellcheck="false"><small>空欄なら会社 VPN の IPv4。FQDN を指定するときは先頭に @。</small></label>
-<label>対象ドメイン<input name="site" value="{{ saved.get('site', '') }}" placeholder="web.example.invalid" maxlength="253" autocapitalize="none" spellcheck="false" required><small>会社VPN側のDNSで解決します。対象サイトのIPv4入力は不要です。</small></label>
+<label>会社 VPN の接続先（ドメイン／IPv4）<input id="vpn_ip" name="vpn_ip" value="{{ saved.get('vpn_ip', '') }}" autocapitalize="none" spellcheck="false" required></label>
+<button type="button" data-copy="vpn_ip">接続先をコピー</button>
+<label>IKE ピア ID（任意）<input name="ike_id" value="{{ saved.get('ike_id', '') }}" maxlength="254" autocapitalize="none" spellcheck="false"><small>空欄なら接続先の IPv4。FQDN を指定するときは先頭に @。</small></label>
+<label>対象サイト（ドメイン／IPv4）<input id="site" name="site" value="{{ saved.get('site', '') }}" placeholder="web.example.invalid" autocapitalize="none" spellcheck="false" required><small>ドメインは会社VPN側のDNSで解決し、IPv4はそのまま使います。</small></label>
+<button type="button" data-copy="site">対象サイトをコピー</button>
+<small id="copy-status" role="status"></small>
 <label>スマホの Tailscale IPv4<input name="phone_ip" value="{{ saved.get('phone_ip', '') }}" inputmode="decimal" maxlength="15" required></label>
 </fieldset>
 <fieldset>
@@ -43,5 +46,25 @@ body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-si
 {% if pattern %}<p>Include / Regex：<code>^(https|wss)://{{ pattern }}(:443)?/</code></p>{% endif %}
 </section>
 </main>
+<script nonce="{{ g.csp_nonce }}">
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.addEventListener('click', async () => {
+    const field = document.getElementById(button.dataset.copy);
+    const status = document.getElementById('copy-status');
+    if (!field.value) {
+      status.textContent = 'コピーする値がありません。';
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = '全文をコピーしました。';
+    } catch {
+      field.focus();
+      field.select();
+      status.textContent = '全文を選択しました。端末のコピー操作を使ってください。';
+    }
+  });
+}
+</script>
 </body>
 </html>
