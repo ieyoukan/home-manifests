@@ -1,6 +1,6 @@
 # Homeapp：会社 VPN 設定画面の導入
 
-スマホで開く URL は **https://homeapp.youkan.uk/vpn/**。管理画面は Cloudflare Access、アプリ側の Access JWT 検証、同一オリジン POST で保護する。会社サイトへの通信は別経路（既存 Tailscale → 専用 VM → L2TP/IPsec）。ルーターのポート転送、exit node、subnet route、k3s への追加は不要。
+スマホで開く URL は **https://homeapp.youkan.uk/vpn/**。運用先は [devbox 側の GitOps 手順](../../../apps/devbox-homeapp/README.md)。以下の Proxmox 専用 VM 手順は独立導入用の参考情報で、devbox には実行しない。管理画面は Cloudflare Access、アプリ側の Access JWT 検証、同一オリジン POST で保護する。会社サイトへの通信には既存 Tailscale と L2TP/IPsec を使う。ルーターのポート転送、exit node、subnet route は不要。
 
 ## 専用 VM 上の 1 回だけの導入
 

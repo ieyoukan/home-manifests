@@ -13,6 +13,7 @@ from settings import FIELDS, INPUT, SECRETS, STATUS, atomic_json, validate
 HOST = 'homeapp.youkan.uk'
 ISSUER = 'https://p-nasi.cloudflareaccess.com'
 PATH = '/vpn/'
+TAILNET_STATUS = STATUS.with_name('tailnet.json')
 
 
 def load(path):
@@ -111,7 +112,12 @@ def create_app(path=INPUT, status=STATUS, audience=None, owner=None):
         else:
             info = '会社VPNに接続しています。画面を更新して確認してください。'
         visible = {k: bool(saved.get(k)) if k in SECRETS else saved.get(k, '') for k in FIELDS}
+        tailnet = load(TAILNET_STATUS)
+        enrollment = tailnet.get('url', '')
+        if not isinstance(enrollment, str) or not re.fullmatch(r'https://login\.tailscale\.com/a/[A-Za-z0-9_-]+', enrollment):
+            enrollment = ''
         return render_template('panel.html', info=info, saved=visible, ready=ready,
-                               proxy_host=tail_address(), pattern=visible['site'].replace('.', '[.]'))
+                               proxy_host=tail_address(), pattern=visible['site'].replace('.', '[.]'),
+                               enrollment=enrollment, tail_pending=tailnet.get('state') == 'NeedsMachineAuth')
 
     return app
