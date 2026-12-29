@@ -41,20 +41,24 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 ### 1. Mac から SSH で入る
 
-Mac の `~/.ssh/config`（またはそこから Include しているファイル）の既存 `Host devbox` を差し替える。重複して追加せず、`Host *` などの共通設定より前に置く。Cloudflare DNS の `ssh.youkan.uk`（A、DNS only）から自宅ルーターの `30022` に直接つなぐ。認証は登録済みの Mac の SSH 鍵だけで、Cloudflare Access のブラウザ認証は不要。
+スマホ用として devbox に登録済みの鍵ペアを Mac でも使う。新しい鍵の生成や devbox の `authorized_keys` への追加は不要。既存の秘密鍵ファイルは、チャットに貼らず、信頼できるローカル経路で Mac の `~/.ssh/` に直接置く。以下ではファイル名を `devbox_existing_key` とする。実際のファイル名に合わせ、`chmod 600 ~/.ssh/devbox_existing_key` で自分だけが読み書きできるようにする。
+
+Mac の `~/.ssh/config`（またはそこから Include しているファイル）の既存 `Host devbox` を差し替える。重複して追加せず、`Host *` などの共通設定より前に置く。Cloudflare DNS の `ssh.youkan.uk`（A、DNS only）から自宅ルーターの `30022` に直接つなぐので、Cloudflare Access のブラウザ認証は不要。
 
 ```sshconfig
 Host devbox
   HostName ssh.youkan.uk
   Port 30022
   User youkan
+  IdentityFile ~/.ssh/devbox_existing_key
+  IdentitiesOnly yes
   ProxyJump none
   ProxyCommand none
   ServerAliveInterval 15
   ServerAliveCountMax 3
 ```
 
-既存の `IdentityFile` があれば引き継ぐ。`ssh devbox` を試し、初回は表示されたホスト鍵の指紋を信頼済みの経路で確認してから承認する。自宅 Wi-Fi で公開アドレスに接続できない場合は、まずスマホのテザリングなど宅外回線で試す。
+`ssh devbox` を試し、初回は表示されたホスト鍵の指紋を信頼済みの経路で確認してから承認する。自宅 Wi-Fi で公開アドレスに接続できない場合は、まずスマホのテザリングなど宅外回線で試す。
 
 直結できないときの予備は `ssh devbox-via-anko`。既存の `Host anko`（`cloudflared access ssh` を使う設定）はそのまま残す。この経路では Access の認証が必要になることがある。
 
@@ -63,6 +67,8 @@ Host devbox-via-anko
   HostName 192.168.0.23
   Port 30022
   User youkan
+  IdentityFile ~/.ssh/devbox_existing_key
+  IdentitiesOnly yes
   ProxyJump anko
 ```
 
