@@ -1,4 +1,4 @@
-# Zed Remote と SSH の入口。LAN のノード IP の 30022 で受ける（外からは anko を経由する）。
+# Zed Remote と SSH の入口。ノードの 30022 で受ける（外からはルーターのポート転送、予備は anko）。
 apiVersion: v1
 kind: Service
 metadata:

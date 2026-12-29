@@ -11,7 +11,7 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 | コンテナ | 動かすもの | 入口 |
 |---|---|---|
 | `workspace` | supervisord（`image/supervisord.conf`）が次の 3 つを動かす | |
-| | sshd（root、鍵認証だけ）。Zed Remote、SSH、tmux、Zed の外部エージェント（Claude Agent、Hermes） | NodePort `30022`（LAN）。外からは anko を経由する |
+| | sshd（root、鍵認証だけ）。Zed Remote、SSH、tmux、Zed の外部エージェント（Claude Agent、Hermes） | NodePort `30022`。外からは `ssh.youkan.uk:30022` に直接接続（予備: anko） |
 | | code-server（youkan、パスワード認証、`127.0.0.1:8080`）。端末と拡張機能もここで動く | access-proxy から |
 | | Hermes の gateway（youkan）。Webapp（ブラウザで使う Hermes、`127.0.0.1:9120`）と、設定したときは Discord | access-proxy-hermes から、Discord |
 | `runner` | プロジェクトのコードを動かす別のユーザー（uid 1001、root ではない、sudo なし）。PVC のうち `~/src` だけを付ける。sshd（runner で動く、`127.0.0.1:2223`） | workspace の `devbox-run` |
@@ -41,10 +41,25 @@ Mac を閉じても開発を続け、スマホからも AI に頼めるように
 
 ### 1. Mac から SSH で入る
 
-`~/.ssh/config`（または `~/.ssh/conf-home/` のファイル）に次を足す。
+Mac の `~/.ssh/config`（またはそこから Include しているファイル）の既存 `Host devbox` を差し替える。重複して追加せず、`Host *` などの共通設定より前に置く。Cloudflare DNS の `ssh.youkan.uk`（A、DNS only）から自宅ルーターの `30022` に直接つなぐ。認証は登録済みの Mac の SSH 鍵だけで、Cloudflare Access のブラウザ認証は不要。
 
 ```sshconfig
 Host devbox
+  HostName ssh.youkan.uk
+  Port 30022
+  User youkan
+  ProxyJump none
+  ProxyCommand none
+  ServerAliveInterval 15
+  ServerAliveCountMax 3
+```
+
+既存の `IdentityFile` があれば引き継ぐ。`ssh devbox` を試し、初回は表示されたホスト鍵の指紋を信頼済みの経路で確認してから承認する。自宅 Wi-Fi で公開アドレスに接続できない場合は、まずスマホのテザリングなど宅外回線で試す。
+
+直結できないときの予備は `ssh devbox-via-anko`。既存の `Host anko`（`cloudflared access ssh` を使う設定）はそのまま残す。この経路では Access の認証が必要になることがある。
+
+```sshconfig
+Host devbox-via-anko
   HostName 192.168.0.23
   Port 30022
   User youkan
@@ -85,12 +100,12 @@ gateway は 1 つの `~/.hermes` に 1 つだけ動く。
 
 ### 4. Zed Remote
 
-Zed の「Open Remote Project」（`ctrl-cmd-shift-o`）で `devbox` を選ぶか、`zed ssh://devbox/home/youkan` で開く。
+Mac の端末で `ssh devbox` が通ったら、接続中の Zed リモートウィンドウを閉じる。Zed の「Open Remote Project」（`ctrl-cmd-shift-o`）で `devbox` を選び直すか、`zed ssh://devbox/home/youkan` で開く。
 
-- Zed は `~/.ssh/config` の `ProxyJump` をそのまま使う。anko には `cloudflared access ssh` で入るので、家の外からもつながる。
+- Zed は `~/.ssh/config` を読む。すでに接続先が `devbox` で、Zed 側で上書きしていなければ設定変更は不要。古い IP や anko を指定していたら `host` を `devbox` に変え、旧経路用の `port`・`username`・`args`（`-J` や `ProxyCommand` など）の上書きは削除する。予備経路を使うには `devbox-via-anko` を選ぶ。
 - リモートサーバーの本体（`~/.zed_server/`）は devbox が zed.dev から取得する。
 
-Mac の Zed の設定（`~/.config/zed/settings.json`）に次を足すと、リモートの一覧に devbox が出る。
+Mac の Zed のユーザー設定（`cmd-,`）で、`ssh_connections` の該当エントリを次のようにする。既存のプロジェクトのパスはそのまま残してよい。
 
 ```jsonc
 "ssh_connections": [
@@ -148,7 +163,7 @@ access-proxy が拒否した理由はログに出る（トークンの値は出�
 
 Webapp の設定（`127.0.0.1:9120`、公開する URL）はイメージの `/etc/hermes/config.yaml`（`image/hermes-managed.yaml`）にあり、ホームの設定では変えられない。画面のファイルは `devbox-setup` が作り（`hermes webapp --build-only`）、以後は `hermes update` が作り直す。すべてのブラウザをサインアウトさせるときは `hermes webapp --sign-out`。
 
-Mac の Hermes Desktop（アプリ）は、URL ではなく SSH でつなぐ。Settings → Connections の「Connect via SSH」で、Host に `devbox` を選ぶ（ほかの欄は空のまま）。Mac の `ssh devbox`（cloudflared 経由）をそのまま使うので、Access も Webapp のパスワードも通らない。アプリは対話なしで ssh するので、つながらないときは先に端末で `ssh devbox` を一度実行する。
+Mac の Hermes Desktop（アプリ）は、URL ではなく SSH でつなぐ。Settings → Connections の「Connect via SSH」で、Host に `devbox` を選ぶ（ほかの欄は空のまま）。Mac の `ssh devbox`（直接 SSH）をそのまま使うので、Access も Webapp のパスワードも通らない。アプリは対話なしで ssh するので、つながらないときは先に端末で `ssh devbox` を一度実行する。
 
 ## AI の作業を共有する
 
