@@ -1,0 +1,77 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: home-browser
+spec:
+  # Use only as a Job template; Argo sync must never start Chromium or a Pod.
+  schedule: "0 0 1 1 *"
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 60
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          hostUsers: false
+          nodeSelector:
+            kubernetes.io/arch: amd64
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: browser
+              image: mcr.microsoft.com/playwright/python
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  mkdir -p "$HOME" /tmp/downloads
+                  python3 -m pip --isolated --disable-pip-version-check install --no-cache-dir --index-url https://pypi.org/simple \
+                    --require-hashes --only-binary=:all: --target /tmp/packages -r /app/requirements.txt >&2
+                  touch /tmp/ready
+                  exec sleep 240
+              env:
+                - {name: HOME, value: /tmp/home}
+                - {name: PYTHONPATH, value: /tmp/packages}
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+                - {name: PYTHONUTF8, value: "1"}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              readinessProbe:
+                exec:
+                  command: ["test", "-f", "/tmp/ready"]
+                periodSeconds: 2
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                  ephemeral-storage: 128Mi
+                limits:
+                  cpu: "2"
+                  memory: 1Gi
+                  ephemeral-storage: 512Mi
+              volumeMounts:
+                - {name: code, mountPath: /app, readOnly: true}
+                - {name: scratch, mountPath: /tmp}
+                - {name: shm, mountPath: /dev/shm}
+          volumes:
+            - name: code
+              configMap:
+                name: home-browser-code
+            - name: scratch
+              emptyDir:
+                sizeLimit: 256Mi
+            - name: shm
+              emptyDir:
+                medium: Memory
+                sizeLimit: 128Mi
