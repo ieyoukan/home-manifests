@@ -23,8 +23,9 @@ jobs:
         run: |
           image=$(awk '$1 == "image:" {print $2}' "$RUNNER_TEMP/home-browser.yaml")
           [[ "$image" == mcr.microsoft.com/playwright/python:v*@sha256:* ]]
+          # Docker tmpfs defaults to noexec; pip's native modules and Playwright's driver need exec like the disk-backed emptyDir.
           docker run --rm --user 1000:1000 --read-only --cap-drop ALL \
-            --security-opt no-new-privileges --tmpfs /tmp:rw,size=256m --shm-size=128m \
+            --security-opt no-new-privileges --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m --shm-size=128m \
             -e HOME=/tmp/home -e PYTHONPATH=/tmp/packages -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUTF8=1 \
             -e CHECK_CHROMIUM=1 -v "$PWD/apps/home-browser:/app:ro" -w /app "$image" /bin/sh -ec '
               mkdir -p "$HOME" /tmp/downloads
