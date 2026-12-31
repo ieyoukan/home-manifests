@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: home-browser
+resources:
+  - namespace.yaml
+  - networkpolicy.yaml
+  - cronjob.yaml
+configMapGenerator:
+  - name: home-browser-code
+    files:
+      - browser.py
+      - requirements.txt
+images:
+  - name: mcr.microsoft.com/playwright/python
+    newTag: v1.66.0-noble
+    digest: sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
