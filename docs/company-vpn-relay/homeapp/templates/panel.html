@@ -9,6 +9,7 @@
 :root{font:16px/1.6 "Hiragino Sans","Noto Sans JP",sans-serif;color:#183631;background:#f6f7f0}
 body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-size:1.8rem;line-height:1.25;margin:.15rem 0 .7rem}small{display:block;color:#415d55}.status{border:1px solid #608479;background:#e5efe8;padding:.75rem 1rem;border-radius:.35rem}.status p{margin:0}.status strong{display:block}fieldset{min-width:0;margin:1.25rem 0;padding:.9rem 1rem 1.1rem;border:1px solid #798f86;border-radius:.35rem}legend{padding:0 .3rem;font-weight:700}label{display:block;margin:.65rem 0}.flag{display:inline;color:#435d55;font-size:.85rem}input,button,.reload{box-sizing:border-box;font:inherit;min-height:44px;border-radius:.3rem}input{display:block;width:100%;background:#fff;color:#122d28;border:1px solid #617b71;padding:.45rem .65rem}button,.reload{display:inline-flex;align-items:center;padding:.45rem .8rem;margin:.3rem .4rem .3rem 0;border:1px solid #275e4b}.primary{background:#225541;color:white;font-weight:700}button:not(.primary),.reload{background:transparent;color:inherit}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #ac6216;outline-offset:2px}.note{border-top:1px solid #8aa094;padding-top:.8rem}
 @media(prefers-color-scheme:dark){:root{background:#172822;color:#eff8f2}small,.flag{color:#c3dacc}.status{background:#233e34;border-color:#709d8a}input{background:#1c3029;color:#eff8f2;border-color:#8cafa0}button,.reload{border-color:#8cafa0}.primary{background:#aee4c7;color:#142d24}}
+#vpn-import{margin:1rem 0}#vpn-guide{box-sizing:border-box;display:block;width:100%;font:inherit;border-radius:.3rem;padding:.45rem .65rem}
 </style>
 </head>
 <body>
@@ -18,6 +19,14 @@ body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-si
 <section class="status" aria-label="接続状態"><strong>接続状態</strong><p>{{ info }}</p></section>
 {% if enrollment %}<p><a class="reload" href="{{ enrollment }}">Tailscaleに参加（GitHub）</a> スマホと同じGitHubアカウントを使います。</p>{% endif %}
 {% if tail_pending %}<p>Tailscaleの管理画面「Machines」でこの端末を承認してください。</p>{% endif %}
+<details id="vpn-import" hidden>
+<summary>VPNの案内文から入力</summary>
+<label for="vpn-guide">案内文を貼り付け</label>
+<textarea id="vpn-guide" rows="4" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="vpn-guide-help"></textarea>
+<small id="vpn-guide-help">接続先と認証情報だけを入力欄に反映します。案内文は送信しません。全通信の切り替えや確認用IPの設定は行いません。</small>
+<button type="button" id="import-vpn-guide">入力欄に反映</button>
+<small id="vpn-import-status" role="status"></small>
+</details>
 <form action="/vpn/" method="post" autocomplete="off">
 <fieldset>
 <legend>接続先と対象サイト</legend>
@@ -47,6 +56,44 @@ body{margin:0}main{width:min(100% - 2rem,38rem);margin:2rem auto 3rem}h1{font-si
 </section>
 </main>
 <script nonce="{{ g.csp_nonce }}">
+const guide = document.getElementById('vpn-guide');
+const importStatus = document.getElementById('vpn-import-status');
+const guideFields = {
+  'サーバアドレス': 'vpn_ip', 'サーバーアドレス': 'vpn_ip',
+  'アカウント名': 'account', 'パスワード': 'password', '共有シークレット': 'psk',
+};
+document.getElementById('vpn-import').hidden = false;
+document.getElementById('import-vpn-guide').addEventListener('click', () => {
+  const text = guide.value;
+  guide.value = '';
+  if (text.length > 8192) {
+    importStatus.textContent = '案内文が長すぎます。接続設定の部分だけ貼り付けてください。';
+    return;
+  }
+  const found = new Map();
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    const match = /^\s*(?:(?:\(@\)|（＠）)\s*)?(サーバー?アドレス|アカウント名|パスワード|共有シークレット)\s*[:：][ \t　]*(.*)$/.exec(line);
+    if (!match) continue;
+    const [, label, value] = match;
+    const key = guideFields[label];
+    if (found.has(key)) {
+      importStatus.textContent = '同じ項目が複数あります。反映せずに停止しました。';
+      return;
+    }
+    found.set(key, value);
+  }
+  let count = 0;
+  for (const [key, value] of found) {
+    const trimmed = value.trim();
+    if (!trimmed || /(?:\.{3,}|…+|\*{3,}|●{3,}|伏せ字|省略)$/.test(trimmed)) continue;
+    document.querySelector(`input[name="${key}"]`).value = key === 'vpn_ip' ? trimmed : value;
+    count++;
+  }
+  importStatus.textContent = count === 4 ? '反映しました。内容を確認して「保存して接続」を押してください。'
+    : count ? '一部を反映しました。不足や伏せ字の項目は手入力してください。'
+    : '反映できる値がありません。完全な値を入力してください。';
+});
+window.addEventListener('pagehide', () => { guide.value = ''; });
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {
     const field = document.getElementById(button.dataset.copy);

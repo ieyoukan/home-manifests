@@ -10,6 +10,8 @@
 
 ## 運用
 
+会社からテキストで接続手順を受け取った場合は、Homeapp の「VPNの案内文から入力」に貼り付け、「入力欄に反映」を押す。サーバーアドレス・アカウント名・パスワード・共有シークレットの行だけをブラウザーで読み取る。案内文は送信せず、伏せ字は取り込まない。対象サイト、スマホの Tailscale IPv4、必要に応じて IKE ピア ID を確認し、最後に「保存して接続」を押す。全通信を送る設定や確認用の IP は取り込まない。実際の認証情報をチャットに貼らない。
+
 - Argo CD の `devbox-homeapp` がこのディレクトリを反映する。Mamela の管理範囲は Proxmox/ノードの基盤。アプリを Mamela と Argo CD の両方では管理しない。
 - 配信は専用 GitHub Actions が公開する `homeapp-sha-*` のイメージ。検証済み SHA と digest を `workload.yaml` に固定して Argo CD から更新する。既存 devbox 用の `latest` や `sha-*` は変更せず、`deployment/devbox` は再起動しない。状態は `devbox-homeapp-state` に残す。
 - 確認は新規 Pod の両コンテナ Ready、`homeapp-vpn` Tunnel の接続、外から未認証で `/vpn/` が Access に転送されること、アクセス権を持つユーザーの画面表示を別々に見る。公開パスの元アプリも Access JWT を独自に検証する。

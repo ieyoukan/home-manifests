@@ -83,6 +83,34 @@ class TestHomeapp(unittest.TestCase):
         self.assertNotIn('never-echo-this', response.get_data(as_text=True))
         self.assertFalse(self.path.exists())
 
+    def test_paste_does_not_add_the_raw_text_to_the_save_form(self):
+        page = self.send()
+        text = page.get_data(as_text=True)
+
+        class PasteControls(HTMLParser):
+            in_form = False
+            paste_box = False
+            paste_button = False
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == 'form':
+                    self.in_form = True
+                if tag == 'textarea' and attrs.get('id') == 'vpn-guide':
+                    self.paste_box = not self.in_form and 'name' not in attrs and 'form' not in attrs
+                if tag == 'button' and attrs.get('id') == 'import-vpn-guide':
+                    self.paste_button = not self.in_form and attrs.get('type') == 'button'
+
+            def handle_endtag(self, tag):
+                if tag == 'form':
+                    self.in_form = False
+
+        controls = PasteControls()
+        controls.feed(text)
+        self.assertTrue(controls.paste_box)
+        self.assertTrue(controls.paste_button)
+        self.assertFalse(self.path.exists())
+
     def test_long_vpn_hostname_can_be_entered_saved_and_copied(self):
         host = 'www5160ui.example.invalid'
 
