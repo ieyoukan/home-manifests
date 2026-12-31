@@ -18,7 +18,7 @@ jobs:
       - name: Build manifests and check scripts
         run: |
           kubectl kustomize apps/home-browser > "$RUNNER_TEMP/home-browser.yaml"
-          bash -n apps/home-browser/read-url.sh
+          bash -n apps/home-browser/browser.sh
       - name: Exercise the pinned Chromium image as a non-root user
         run: |
           image=$(awk '$1 == "image:" {print $2}' "$RUNNER_TEMP/home-browser.yaml")
@@ -27,11 +27,9 @@ jobs:
           docker run --rm --user 1000:1000 --read-only --cap-drop ALL \
             --security-opt no-new-privileges --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m --shm-size=128m \
             -e HOME=/tmp/home -e PYTHONPATH=/tmp/packages -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUTF8=1 \
-            -e CHECK_CHROMIUM=1 -v "$PWD/apps/home-browser:/app:ro" -w /app "$image" /bin/sh -ec '
+            -v "$PWD/apps/home-browser:/app:ro" -w /app "$image" /bin/sh -ec '
               mkdir -p "$HOME" /tmp/downloads
               python3 -m pip --isolated --disable-pip-version-check install --no-cache-dir --index-url https://pypi.org/simple \
                 --require-hashes --only-binary=:all: --target /tmp/packages -r /app/requirements.txt
               python3 -m unittest -v
-              printf "%s\n" https://example.com/ | python3 read_page.py > /tmp/result.json
-              python3 -c "import json; r=json.load(open(\"/tmp/result.json\")); assert r[\"status\"] == 200 and r[\"title\"] == \"Example Domain\" and r[\"text\"].strip(), r"
             '

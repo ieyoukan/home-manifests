@@ -9,7 +9,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      activeDeadlineSeconds: 240
+      activeDeadlineSeconds: 900
       ttlSecondsAfterFinished: 60
       template:
         spec:
@@ -35,8 +35,7 @@ spec:
                   mkdir -p "$HOME" /tmp/downloads
                   python3 -m pip --isolated --disable-pip-version-check install --no-cache-dir --index-url https://pypi.org/simple \
                     --require-hashes --only-binary=:all: --target /tmp/packages -r /app/requirements.txt >&2
-                  touch /tmp/ready
-                  exec sleep 240
+                  exec python3 /app/browser.py serve
               env:
                 - {name: HOME, value: /tmp/home}
                 - {name: PYTHONPATH, value: /tmp/packages}
@@ -49,7 +48,7 @@ spec:
                   drop: [ALL]
               readinessProbe:
                 exec:
-                  command: ["test", "-f", "/tmp/ready"]
+                  command: ["test", "-S", "/tmp/home-browser.sock"]
                 periodSeconds: 2
               resources:
                 requests:

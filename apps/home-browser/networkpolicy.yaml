@@ -7,8 +7,8 @@ metadata:
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
-  # No listener, Service, or incoming traffic. Playwright uses a private CDP pipe;
-  # the devbox workspace sends a URL via Kubernetes exec, not Pod networking.
+  # No TCP listener, Service or ingress allow rule. The devbox uses Kubernetes exec
+  # to reach a Unix socket; Playwright uses a private CDP pipe.
   ingress: []
   egress:
     - to:
@@ -21,6 +21,7 @@ spec:
       ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
+    # This k3s Pod network is IPv4-only. Enable IPv6 egress only with its LAN exclusions.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
@@ -40,4 +41,6 @@ spec:
               - 224.0.0.0/4
               - 240.0.0.0/4
       ports:
+        - {protocol: TCP, port: 80}
         - {protocol: TCP, port: 443}
+        - {protocol: UDP, port: 443}

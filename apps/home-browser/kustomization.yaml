@@ -8,7 +8,7 @@ resources:
 configMapGenerator:
   - name: home-browser-code
     files:
-      - read_page.py
+      - browser.py
       - requirements.txt
 images:
   - name: mcr.microsoft.com/playwright/python
