@@ -1,0 +1,138 @@
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: muse-local-low
+value: -10
+preemptionPolicy: Never
+description: ノードが混んだら、既存のワークロード（優先度 0）に場所をゆずる
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: models
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: muse-local
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: muse-local
+  template:
+    metadata:
+      labels:
+        app: muse-local
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: muse-local-low
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: k3s-worker-1
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: fetch-model
+          image: &llama ghcr.io/ggml-org/llama.cpp:server-cuda12-b13880@sha256:1626a2b4224eb377afd993594a26a9b33aac5c4bc90fad3c642735eec585af30
+          command: [sh, /app-config/fetch-model.sh]
+          resources: &small
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: app
+              mountPath: /app-config
+              readOnly: true
+      containers:
+        - name: llm
+          # CUDA 13 版は Pascal（GTX 1060）に対応しないので cuda12 を使う
+          image: *llama
+          args:
+            - --model
+            - /models/Qwen3.5-4B-Q4_K_M.gguf
+            - --host
+            - 127.0.0.1
+            # GPU が見えないときは起動に失敗させる。黙って CPU に落ちるとノードごと重くなる
+            - --device
+            - CUDA0
+            - --gpu-layers
+            - all
+            - --threads
+            - "1"
+            # 以下は VRAM とメモリを減らすため。1 件ずつ、短い会話だけを扱う
+            - --ctx-size
+            - "2048"
+            - --parallel
+            - "1"
+            - --ubatch-size
+            - "128"
+            - --cache-ram
+            - "0"
+            - --reasoning
+            - "off"
+            - --no-ui
+          env:
+            # Pascal 用の CUDA コードは初回に変換される。再起動のたびに待たないよう残す
+            - name: CUDA_CACHE_PATH
+              value: /models/.cuda-cache
+          resources:
+            requests:
+              cpu: 50m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 3Gi
+              nvidia.com/gpu: 1
+          securityContext: *locked
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: tmp
+              mountPath: /tmp
+        - name: bot
+          image: python:3.14.3-alpine3.23@sha256:faee120f7885a06fcc9677922331391fa690d911c020abb9e8025ff3d908e510
+          command: [python, -B, /app-config/bot.py]
+          env:
+            - name: MISSKEY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: muse-local-secrets
+                  key: MISSKEY_TOKEN
+          resources: *small
+          securityContext: *locked
+          volumeMounts:
+            - name: app
+              mountPath: /app-config
+              readOnly: true
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: models
+        - name: tmp
+          emptyDir: {}
+        - name: app
+          configMap:
+            name: muse-local-app

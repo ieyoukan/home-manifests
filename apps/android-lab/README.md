@@ -22,7 +22,7 @@ Docker-Android の Android 14 を常駐させる。チームは `https://android
 
 ## 公開環境の GPU 描画
 
-`k3s-worker-1` の GTX 1060 を 3D Scanner と共有する。`argocd-apps/nvidia-device-plugin.yaml` の timeSlicing で割り当てを 2 枠にする。VRAM の容量は 2 つの Pod で共用する。Android Lab は 1 枠を使い、Xorg の仮想画面で Android の OpenGL ES を描画する。WebRTC の VP8 エンコードは CPU で行う。
+`k3s-worker-1` の GTX 1060 を 3D Scanner、Muse local と共有する。`argocd-apps/nvidia-device-plugin.yaml` の timeSlicing で割り当てを 3 枠にする。VRAM の容量は 3 つの Pod で共用する（`apps/muse-local/README.md`）。Android Lab は 1 枠を使い、Xorg の仮想画面で Android の OpenGL ES を描画する。WebRTC の VP8 エンコードは CPU で行う。
 
 - ワーカーには実行中の NVIDIA ドライバーと同じバージョンの `libnvidia-gl-580` と `xserver-xorg-video-nvidia-580` が必要。導入後は `sudo systemctl restart nvidia-cdi-refresh.service` で CDI 定義を再生成し、コンテナを作り直す。`nvidia_drv.so` と `libglxserver_nvidia.so` は NVIDIA ランタイムが渡す。
 - `image/xorg.conf` はこのワーカーの PCI バス `0000:00:10.0` を十進数の `PCI:0:16:0` で指定する。GPU を移動した場合は `nvidia-smi --query-gpu=pci.bus_id --format=csv` で確認する。Xorg の TCP 待ち受けと物理入力デバイスの自動追加は無効。
