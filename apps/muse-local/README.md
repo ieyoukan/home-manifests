@@ -42,7 +42,7 @@ devbox は同じ `k3s-worker-1` にいる。**devbox で CPU 推論を試さな�
 
 3. Muse 本体のメンション返信を止める（家電の操作は残す）。
 4. Argo CD で `muse-local` を同期する。初回はモデルの取得を待つ。
-5. `kubectl -n muse-local logs deploy/muse-local -c llm` で GPU に載ったこと、`kubectl -n muse-local exec deploy/muse-local -c llm -- nvidia-smi` で VRAM を確かめる。
+5. `kubectl -n muse-local exec deploy/muse-local -c llm -- nvidia-smi` で VRAM の使用量を、`kubectl -n muse-local logs deploy/muse-local -c llm` の `eval time` で速さを確かめる。
 
 やめるときは `replicas` を 0 にしてから、Muse 本体の返信を戻す。
 
