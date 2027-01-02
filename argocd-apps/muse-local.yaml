@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: muse-local
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ieyoukan/home-manifests.git
+    targetRevision: main
+    path: apps/muse-local
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: muse-local
+  syncPolicy:
+    # Muse 側の返信を止めてから手で同期する（二重返信になるため）。落ち着いたら automated を足す
+    syncOptions:
+      - CreateNamespace=true
